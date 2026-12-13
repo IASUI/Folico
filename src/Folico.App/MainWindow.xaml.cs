@@ -115,8 +115,21 @@ public sealed partial class MainWindow : Window
 
         _installRoot = LocalStoreService.ResolveInstallRoot();
         _dataDir = Path.Combine(_installRoot, "data");
-        _iconsDir = Path.Combine(_installRoot, "icons");
+        _iconsDir = Path.Combine(_dataDir, "icons");
         _cacheDir = Path.Combine(_installRoot, "cache");
+
+        // 自动兼容旧版根目录 .\icons\Converted -> 规范目录 .\data\icons\Converted
+        var legacyIcons = Path.Combine(_installRoot, "icons", "Converted");
+        var targetIcons = Path.Combine(_iconsDir, "Converted");
+        if (Directory.Exists(legacyIcons) && !Directory.Exists(targetIcons))
+        {
+            try
+            {
+                Directory.CreateDirectory(_iconsDir);
+                Directory.Move(legacyIcons, targetIcons);
+            }
+            catch { }
+        }
 
         _store = new LocalStoreService(_dataDir);
         _exclusions = new ExclusionLibrary(_dataDir);

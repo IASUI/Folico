@@ -2,6 +2,12 @@
 
 本项目遵循 [Semantic Versioning](https://semver.org/) 语义化版本规范。
 
+## [v1.0.0-beta.5] - 2026-12-14
+
+### 🔧 目录与安装器规范化
+- **统一安装目录结构**：安装根目录严格收口为 `Folico.exe` + `app\`（程序本体）+ `data\`（所有配置、排除库、角标与图标收藏库 `data\icons\Converted\`）+ `cache\`（自更新临时目录），并自动兼容迁移旧版 `.\icons\Converted\` 数据。
+- **完善安装包（Inno Setup）规范**：显式开启目录选择页、补充卸载图标与快捷方式图标、以及卸载时自动清理 `{app}\cache` 与 `{app}\data`。
+
 ## [v1.0.0-beta.4] - 2026-12-14
 
 ### 🐛 修复

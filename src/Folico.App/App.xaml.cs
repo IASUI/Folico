@@ -58,7 +58,7 @@ public partial class App : Application
             if (rec is null || !Directory.Exists(folderPath)) return;
 
             var exclusions = new ExclusionLibrary(Path.Combine(root, "data"));
-            var writer = new FolderIconWriter(Path.Combine(root, "icons", "Converted"));
+            var writer = new FolderIconWriter(Path.Combine(root, "data", "icons", "Converted"));
             var scanner = new IconScanner();
             var thumbs = scanner.HarvestInnerThumbnails(folderPath, exclusions, writer, maxCount: 4);
             var ico = FolderStyleComposer.ComposeIco(rec.Style, thumbs);

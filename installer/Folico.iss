@@ -9,19 +9,25 @@
 AppId={{8D6B2A1E-9C4F-4E7A-B102-F011C0000001}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
+AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
+AppSupportURL={#MyAppURL}/issues
+AppUpdatesURL={#MyAppURL}/releases
 DefaultDirName={localappdata}\Programs\{#MyAppName}
 DefaultGroupName={#MyAppName}
+DisableDirPage=no
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\dist
 OutputBaseFilename=Folico-Setup-win-x64
 SetupIconFile=..\src\Folico.App\Assets\Folico.ico
-Compression=lzma2/max
+UninstallDisplayIcon={app}\Folico.exe
+Compression=lzma2/fast
 SolidCompression=yes
 WizardStyle=modern
-ArchitecturesInstallIn64BitMode=x64compatible
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -31,11 +37,15 @@ Source: "..\dist\portable\Folico.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\portable\app\*"; DestDir: "{app}\app"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\Folico.exe"
-Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\Folico.exe"; Tasks: desktopicon
+Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\Folico.exe"; IconFilename: "{app}\Folico.exe"
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\Folico.exe"; IconFilename: "{app}\Folico.exe"; Tasks: desktopicon
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional icons:"
+
+[UninstallDelete]
+Type: filesandordirs; Name: "{app}\cache"
+Type: filesandordirs; Name: "{app}\data"
 
 [Run]
 Filename: "{app}\Folico.exe"; Description: "Launch Folico"; Flags: nowait postinstall skipifsilent

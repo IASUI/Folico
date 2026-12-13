@@ -451,7 +451,7 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel Spacing="2">
                                 <TextBlock Text="图标收藏库" Style="{ThemeResource TitleTextBlockStyle}" FontSize="22" />
-                                <TextBlock Text="图片转 ICO、截图取图与收藏的图标统一保存在 .\icons\Converted，多文件夹共用去重" FontSize="12" Opacity="0.68" />
+                                <TextBlock Text="图片转 ICO、截图取图与收藏的图标统一保存在 .\data\icons\Converted，多文件夹共用去重" FontSize="12" Opacity="0.68" />
                             </StackPanel>
                             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                 <Button Style="{ThemeResource AccentButtonStyle}" Click="LibraryImportFile_Click" Content="+ 导入图片 / ICO" />
