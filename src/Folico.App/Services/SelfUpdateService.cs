@@ -149,6 +149,8 @@ public static class SelfUpdateService
         ps.AppendLine("    $sub = Get-ChildItem -LiteralPath $stage -Directory | Select-Object -First 1");
         ps.AppendLine("    if ($sub) { $srcRoot = $sub.FullName }");
         ps.AppendLine("  }");
+        ps.AppendLine("  $portableMarker = Join-Path $srcRoot '.portable'");
+        ps.AppendLine("  if (Test-Path $portableMarker) { Remove-Item -LiteralPath $portableMarker -Force -ErrorAction SilentlyContinue }");
         ps.AppendLine("  $dstApp = Join-Path $installRoot 'app'");
         ps.AppendLine("  if (Test-Path $dstApp) { Remove-Item -LiteralPath $dstApp -Recurse -Force -ErrorAction SilentlyContinue }");
         ps.AppendLine("  Copy-Item -Path (Join-Path $srcRoot 'app') -Destination $installRoot -Recurse -Force");

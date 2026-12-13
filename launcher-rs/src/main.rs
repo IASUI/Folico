@@ -154,8 +154,8 @@ fn extract_json_string_field(json_path: &Path, field: &str) -> Option<String> {
 }
 
 fn resolve_active_watch_json(root: &Path) -> PathBuf {
-    let is_portable = root.join(".portable").exists()
-        || (!root.join("unins000.exe").exists() && root.join("data").is_dir());
+    let has_uninstaller = root.join("unins000.exe").exists();
+    let is_portable = !has_uninstaller && (root.join(".portable").exists() || root.join("data").is_dir());
     let roaming = env::var("APPDATA").unwrap_or_default();
     let pointer = if is_portable {
         root.join("storage.json")
@@ -163,7 +163,16 @@ fn resolve_active_watch_json(root: &Path) -> PathBuf {
         PathBuf::from(&roaming).join("Folico").join("storage.json")
     };
     if let Some(custom_root) = extract_json_string_field(&pointer, "DataRoot") {
-        return PathBuf::from(custom_root).join("data").join("peek-watches.json");
+        let p = PathBuf::from(&custom_root);
+        let is_data_dir = p.file_name()
+            .and_then(|n| n.to_str())
+            .map(|s| s.eq_ignore_ascii_case("data"))
+            .unwrap_or(false);
+        return if is_data_dir {
+            p.join("peek-watches.json")
+        } else {
+            p.join("data").join("peek-watches.json")
+        };
     }
     if is_portable {
         root.join("data").join("peek-watches.json")

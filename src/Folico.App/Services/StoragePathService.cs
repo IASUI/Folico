@@ -22,10 +22,22 @@ public sealed class StoragePathService
     {
         InstallRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(installRoot));
 
-        // 便携模式判定：含 .portable 标记，或非 Setup 安装（无 unins000.exe）且已有旧版 .\data
-        IsPortableMode = File.Exists(Path.Combine(InstallRoot, ".portable"))
-                         || (!File.Exists(Path.Combine(InstallRoot, "unins000.exe"))
-                             && Directory.Exists(Path.Combine(InstallRoot, "data")));
+        // 只要存在 unins000.exe（Setup 安装版），始终强制保持标准模式并自动清理误带入的 .portable 标记
+        var hasUninstaller = File.Exists(Path.Combine(InstallRoot, "unins000.exe"));
+        var portableMarker = Path.Combine(InstallRoot, ".portable");
+        if (hasUninstaller)
+        {
+            IsPortableMode = false;
+            if (File.Exists(portableMarker))
+            {
+                try { File.Delete(portableMarker); } catch { }
+            }
+        }
+        else
+        {
+            // 非 Setup 安装：含 .portable 标记，或已有旧版 .\data 即视为便携模式
+            IsPortableMode = File.Exists(portableMarker) || Directory.Exists(Path.Combine(InstallRoot, "data"));
+        }
 
         var roamingRoot = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         PointerPath = IsPortableMode
@@ -59,6 +71,12 @@ public sealed class StoragePathService
         if (!string.IsNullOrWhiteSpace(customRoot))
         {
             var r = Path.TrimEndingDirectorySeparator(Path.GetFullPath(customRoot.Trim()));
+            // 若用户选中的目录本身已叫 data，直接作为 DataDir，避免拼出 data\data 嵌套
+            if (Path.GetFileName(r).Equals("data", StringComparison.OrdinalIgnoreCase))
+            {
+                var parent = Path.GetDirectoryName(r) ?? r;
+                return (r, Path.Combine(parent, "cache"));
+            }
             return (Path.Combine(r, "data"), Path.Combine(r, "cache"));
         }
 
