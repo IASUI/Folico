@@ -26,7 +26,7 @@ public sealed record FolderStyleConfig(
     FolderPeekLayout Layout = FolderPeekLayout.Grid4,
     string PrimaryColorHex = "#38BDF8",
     string SecondaryColorHex = "#1D4ED8",
-    string BadgeKey = "none",         // none | game | video | photo | music | tools | code | star | docs
+    string BadgeKey = "none",
     string? CustomFramePngPath = null
 );
 
@@ -38,27 +38,35 @@ public sealed record FolderCategoryPreset(
 );
 
 /// <summary>
-/// 「文件夹样式工坊」核心渲染合成引擎：
-/// 支持 4 种外壳风格 × 4 种大视野透视缩略图布局 + 8 套分类预设 + 自定义颜色/外框 PNG，
-/// 实时输出 256x256 透明 PNG 预览与 6 尺寸无损 PNG 压缩 ICO。
+/// 「文件夹样式工坊」高质感 Win11 Fluent 渲染合成引擎：
+/// - 正统宽比例 Win11 斜耳文件夹轮廓 + 柔和底影 + 顶部玻璃高光边 + 质感徽章圆章；
+/// - 4 种大视野透视布局（内容占比 65%~80%），带卡片立体投影与磨砂前唇；
+/// - 内置精美示例缩略图生成（未选文件夹或目录无图时也能在工坊即时预览真实效果）。
 /// </summary>
 public static class FolderStyleComposer
 {
     public static IReadOnlyList<FolderCategoryPreset> BuiltInCategoryPresets { get; } =
     [
-        new("cat-game",  "游戏库",   "蓝紫渐变 · 游戏手柄", new(FolderShellStyle.FluentGlass, FolderPeekLayout.CategoryOnly, "#A78BFA", "#5B21B6", "game")),
-        new("cat-video", "影视动画", "琥珀暖橙 · 胶片场记", new(FolderShellStyle.FluentGlass, FolderPeekLayout.CategoryOnly, "#FBBF24", "#B45309", "video")),
-        new("cat-photo", "图片相册", "翡翠青绿 · 风景画框", new(FolderShellStyle.FluentGlass, FolderPeekLayout.CategoryOnly, "#34D399", "#047857", "photo")),
-        new("cat-music", "无损音乐", "绯樱玫红 · 音符徽标", new(FolderShellStyle.FluentGlass, FolderPeekLayout.CategoryOnly, "#FB7185", "#BE123C", "music")),
-        new("cat-tools", "装机工具", "科技宝蓝 · 扳手齿轮", new(FolderShellStyle.FluentGlass, FolderPeekLayout.CategoryOnly, "#60A5FA", "#1D4ED8", "tools")),
-        new("cat-code",  "代码工程", "极光深青 · 终端符号", new(FolderShellStyle.DarkNeon,    FolderPeekLayout.CategoryOnly, "#22D3EE", "#0E7490", "code")),
-        new("cat-star",  "精选收藏", "鎏金质感 · 五角星标", new(FolderShellStyle.ClassicSoft, FolderPeekLayout.CategoryOnly, "#FCD34D", "#B45309", "star")),
-        new("cat-docs",  "归档资料", "沉稳曜石 · 文档徽标", new(FolderShellStyle.FlatBorder,  FolderPeekLayout.CategoryOnly, "#94A3B8", "#334155", "docs")),
+        new("cat-game",  "游戏库",   "幻影紫 · 手柄", new(FolderShellStyle.FluentGlass, FolderPeekLayout.CategoryOnly, "#A78BFA", "#5B21B6", "game")),
+        new("cat-video", "影视动画", "琥珀金 · 胶片", new(FolderShellStyle.FluentGlass, FolderPeekLayout.CategoryOnly, "#FBBF24", "#C2410C", "video")),
+        new("cat-photo", "图片相册", "翡翠绿 · 风景", new(FolderShellStyle.FluentGlass, FolderPeekLayout.CategoryOnly, "#34D399", "#047857", "photo")),
+        new("cat-music", "无损音乐", "绯樱红 · 音符", new(FolderShellStyle.FluentGlass, FolderPeekLayout.CategoryOnly, "#FB7185", "#BE123C", "music")),
+        new("cat-tools", "装机工具", "宝石蓝 · 工具", new(FolderShellStyle.FluentGlass, FolderPeekLayout.CategoryOnly, "#60A5FA", "#1D4ED8", "tools")),
+        new("cat-code",  "代码工程", "暗黑青 · 终端", new(FolderShellStyle.DarkNeon,    FolderPeekLayout.CategoryOnly, "#22D3EE", "#0E7490", "code")),
+        new("cat-star",  "精选收藏", "鎏金橙 · 星标", new(FolderShellStyle.ClassicSoft, FolderPeekLayout.CategoryOnly, "#FCD34D", "#B45309", "star")),
+        new("cat-docs",  "归档资料", "曜石灰 · 文档", new(FolderShellStyle.FlatBorder,  FolderPeekLayout.CategoryOnly, "#94A3B8", "#334155", "docs")),
     ];
 
-    public static byte[] ComposePreviewPng(FolderStyleConfig style, IReadOnlyList<byte[]>? thumbnails = null)
+    private static readonly Lazy<List<byte[]>> DemoThumbs = new(CreateDemoThumbnails);
+
+    public static IReadOnlyList<byte[]> GetDemoThumbnails() => DemoThumbs.Value;
+
+    public static byte[] ComposePreviewPng(FolderStyleConfig style, IReadOnlyList<byte[]>? thumbnails = null, bool useDemoIfEmpty = true)
     {
-        using var bmp = Render256(style, thumbnails ?? []);
+        var effective = (thumbnails is { Count: > 0 })
+            ? thumbnails
+            : (useDemoIfEmpty && style.Layout != FolderPeekLayout.CategoryOnly ? DemoThumbs.Value : []);
+        using var bmp = Render256(style, effective);
         using var ms = new MemoryStream();
         bmp.Save(ms, ImageFormat.Png);
         return ms.ToArray();
@@ -96,14 +104,20 @@ public static class FolderStyleComposer
                 catch { }
             }
 
-            // 1. 绘制文件夹后背板与顶部凸耳
-            DrawFolderBackPlate(g, style.ShellStyle, primary, secondary);
+            // 0. 底部柔和投影（让文件夹真正浮在桌面上）
+            DrawSoftShadow(g, new RectangleF(18, 220, 220, 22));
 
-            // 2. 绘制内容区域（透视缩略图 or 纯分类外壳）
-            if (style.Layout == FolderPeekLayout.CategoryOnly || loadedThumbs.Count == 0 && style.Layout != FolderPeekLayout.Grid4)
+            // 1. 正统 Win11 斜耳文件夹背板
+            DrawFluentBackPlate(g, style.ShellStyle, primary, secondary);
+
+            // 2. 内容层
+            if (style.Layout == FolderPeekLayout.CategoryOnly || loadedThumbs.Count == 0)
             {
-                DrawFullFrontCover(g, style.ShellStyle, primary, secondary);
-                DrawBadgeGlyph(g, style.BadgeKey, new RectangleF(78, 98, 100, 100), isCorner: false);
+                DrawFluentFrontCover(g, style.ShellStyle, primary, secondary, topY: 74, height: 158);
+                if (!string.Equals(style.BadgeKey, "none", StringComparison.OrdinalIgnoreCase))
+                {
+                    DrawCenterEmblemMedallion(g, style.BadgeKey, primary, secondary);
+                }
             }
             else
             {
@@ -123,14 +137,12 @@ public static class FolderStyleComposer
                         break;
                 }
 
-                // 透视模式下，若设置了分类角标，优雅绘制在右下角徽章圆角卡里
                 if (!string.Equals(style.BadgeKey, "none", StringComparison.OrdinalIgnoreCase))
                 {
-                    DrawCornerBadge(g, style.BadgeKey);
+                    DrawCornerBadge(g, style.BadgeKey, primary);
                 }
             }
 
-            // 3. 若用户指定了自定义外框 PNG，叠加在最顶层
             if (!string.IsNullOrWhiteSpace(style.CustomFramePngPath) && File.Exists(style.CustomFramePngPath))
             {
                 try
@@ -149,54 +161,98 @@ public static class FolderStyleComposer
         return bmp;
     }
 
-    private static void DrawFolderBackPlate(Graphics g, FolderShellStyle shell, Color primary, Color secondary)
+    private static void DrawSoftShadow(Graphics g, RectangleF ellipse)
     {
-        var darkBack = shell == FolderShellStyle.DarkNeon
-            ? Color.FromArgb(255, 18, 22, 34)
-            : Blend(secondary, Color.Black, 0.35f);
-
-        // 顶部凸耳
-        using (var tabPath = RoundedRect(new RectangleF(14, 24, 96, 44), 14))
-        using (var tabBrush = new LinearGradientBrush(new PointF(14, 24), new PointF(14, 70), secondary, darkBack))
+        using var path = new GraphicsPath();
+        path.AddEllipse(ellipse);
+        using var pgb = new PathGradientBrush(path)
         {
-            g.FillPath(tabBrush, tabPath);
+            CenterColor = Color.FromArgb(95, 0, 0, 0),
+            SurroundColors = [Color.FromArgb(0, 0, 0, 0)]
+        };
+        g.FillPath(pgb, path);
+    }
+
+    private static void DrawFluentBackPlate(Graphics g, FolderShellStyle shell, Color primary, Color secondary)
+    {
+        // Win11 经典宽比例斜切凸耳轮廓
+        using var path = new GraphicsPath();
+        float x = 12, y = 34, w = 232, bottom = 232, r = 18;
+        float tabW = 94, slopeW = 24, shoulderY = 58;
+
+        path.AddArc(x, y, r * 2, r * 2, 180, 90);
+        path.AddLine(x + r, y, x + tabW - 8, y);
+        path.AddBezier(x + tabW - 8, y, x + tabW + 4, y, x + tabW + slopeW - 8, shoulderY, x + tabW + slopeW + 6, shoulderY);
+        path.AddLine(x + tabW + slopeW + 6, shoulderY, x + w - r, shoulderY);
+        path.AddArc(x + w - r * 2, shoulderY, r * 2, r * 2, 270, 90);
+        path.AddLine(x + w, shoulderY + r, x + w, bottom - r);
+        path.AddArc(x + w - r * 2, bottom - r * 2, r * 2, r * 2, 0, 90);
+        path.AddLine(x + w - r, bottom, x + r, bottom);
+        path.AddArc(x, bottom - r * 2, r * 2, r * 2, 90, 90);
+        path.CloseFigure();
+
+        var topCol = shell == FolderShellStyle.DarkNeon ? Color.FromArgb(255, 26, 32, 46) : Blend(secondary, primary, 0.25f);
+        var botCol = shell == FolderShellStyle.DarkNeon ? Color.FromArgb(255, 12, 16, 26) : Blend(secondary, Color.Black, 0.42f);
+
+        using (var brush = new LinearGradientBrush(new PointF(0, y), new PointF(0, bottom), topCol, botCol))
+        {
+            g.FillPath(brush, path);
         }
 
-        // 后背主体
-        using (var backPath = RoundedRect(new RectangleF(14, 46, 228, 192), 20))
-        using (var backBrush = new LinearGradientBrush(new PointF(14, 46), new PointF(14, 238), secondary, darkBack))
+        // 顶部柔和亮边
+        using var rim = new Pen(shell == FolderShellStyle.DarkNeon ? Color.FromArgb(165, primary) : Color.FromArgb(85, 255, 255, 255), 1.8f);
+        g.DrawPath(rim, path);
+    }
+
+    private static void DrawFluentFrontCover(Graphics g, FolderShellStyle shell, Color primary, Color secondary, float topY, float height, int alpha = 246)
+    {
+        var rect = new RectangleF(12, topY, 232, height);
+        using var path = RoundedRect(rect, 20);
+        FillShellSurface(g, path, rect, shell, primary, secondary, alpha);
+
+        // 顶部玻璃斜向高光扫光（让文件夹有真正立体层次）
+        if (shell is FolderShellStyle.FluentGlass or FolderShellStyle.ClassicSoft)
         {
-            g.FillPath(backBrush, backPath);
-            if (shell == FolderShellStyle.DarkNeon)
-            {
-                using var pen = new Pen(Color.FromArgb(180, primary), 2.5f);
-                g.DrawPath(pen, backPath);
-            }
+            var state = g.Save();
+            g.SetClip(path);
+            var glossRect = new RectangleF(rect.X, rect.Y, rect.Width, rect.Height * 0.48f);
+            using var gloss = new LinearGradientBrush(
+                new PointF(rect.X, rect.Y),
+                new PointF(rect.X, rect.Y + glossRect.Height),
+                Color.FromArgb(shell == FolderShellStyle.FluentGlass ? 82 : 52, 255, 255, 255),
+                Color.FromArgb(0, 255, 255, 255));
+            g.FillRectangle(gloss, glossRect);
+            g.Restore(state);
         }
     }
 
-    private static void DrawFullFrontCover(Graphics g, FolderShellStyle shell, Color primary, Color secondary)
+    private static void DrawCenterEmblemMedallion(Graphics g, string badgeKey, Color primary, Color secondary)
     {
-        var rect = new RectangleF(14, 68, 228, 170);
-        using var path = RoundedRect(rect, 20);
-        FillShellSurface(g, path, rect, shell, primary, secondary, alpha: 242);
+        // 半透明磨砂圆角底座 + 发光矢量徽标（比干瘪白框高级得多）
+        var medRect = new RectangleF(84, 108, 88, 88);
+        using (var shadow = RoundedRect(new RectangleF(medRect.X, medRect.Y + 4, medRect.Width, medRect.Height), 24))
+        using (var sb = new SolidBrush(Color.FromArgb(55, 0, 0, 0)))
+            g.FillPath(sb, shadow);
+
+        using (var path = RoundedRect(medRect, 24))
+        using (var bg = new LinearGradientBrush(medRect, Color.FromArgb(72, 255, 255, 255), Color.FromArgb(24, 255, 255, 255), 135f))
+        using (var border = new Pen(Color.FromArgb(140, 255, 255, 255), 1.8f))
+        {
+            g.FillPath(bg, path);
+            g.DrawPath(border, path);
+        }
+
+        DrawBadgeGlyph(g, badgeKey, new RectangleF(98, 122, 60, 60), isCorner: false);
     }
 
     private static void DrawGrid4Peek(Graphics g, FolderShellStyle shell, Color primary, Color secondary, List<Bitmap> thumbs)
     {
-        // 大视野磨砂面板（占整个文件夹面积 ~76%）
-        var frameRect = new RectangleF(14, 54, 228, 184);
-        using (var path = RoundedRect(frameRect, 20))
-        {
-            FillShellSurface(g, path, frameRect, shell, primary, secondary, alpha: 225);
-        }
+        DrawFluentFrontCover(g, shell, primary, secondary, topY: 62, height: 170, alpha: 230);
 
-        // 2x2 超大圆角缩略图窗口
         float pad = 12, gap = 8;
-        float x0 = frameRect.X + pad;
-        float y0 = frameRect.Y + pad;
-        float cellW = (frameRect.Width - pad * 2 - gap) / 2f;
-        float cellH = (frameRect.Height - pad * 2 - gap) / 2f;
+        float x0 = 12 + pad, y0 = 62 + pad;
+        float cellW = (232 - pad * 2 - gap) / 2f;
+        float cellH = (170 - pad * 2 - gap) / 2f;
 
         RectangleF[] cells =
         [
@@ -210,39 +266,30 @@ public static class FolderStyleComposer
         {
             if (i < thumbs.Count)
             {
-                DrawRoundedThumbnail(g, thumbs[i], cells[i], 11);
+                DrawRoundedThumbnail(g, thumbs[i], cells[i], 12, borderWidth: 1.8f);
             }
             else
             {
-                using var emptyPath = RoundedRect(cells[i], 11);
-                using var emptyBrush = new SolidBrush(Color.FromArgb(46, 255, 255, 255));
-                g.FillPath(emptyBrush, emptyPath);
+                using var ep = RoundedRect(cells[i], 12);
+                using var eb = new SolidBrush(Color.FromArgb(38, 255, 255, 255));
+                g.FillPath(eb, ep);
             }
         }
     }
 
     private static void DrawHero1Peek(Graphics g, FolderShellStyle shell, Color primary, Color secondary, List<Bitmap> thumbs)
     {
-        var cardRect = new RectangleF(34, 14, 188, 188);
-        DrawRoundedThumbnail(g, thumbs[0], cardRect, 18, borderWidth: 3f);
-
-        // 底部低矮半透明磨砂前唇（保留 75% 封面视野）
-        var lipRect = new RectangleF(14, 152, 228, 86);
-        using var lipPath = RoundedRect(lipRect, 20);
-        FillShellSurface(g, lipPath, lipRect, shell, primary, secondary, alpha: 215);
+        DrawRoundedThumbnail(g, thumbs[0], new RectangleF(32, 16, 192, 182), 18, borderWidth: 2.8f, withDropShadow: true);
+        DrawFluentFrontCover(g, shell, primary, secondary, topY: 152, height: 80, alpha: 218);
     }
 
     private static void DrawFan2Peek(Graphics g, FolderShellStyle shell, Color primary, Color secondary, List<Bitmap> thumbs)
     {
-        var first = thumbs[0];
-        var second = thumbs.Count > 1 ? thumbs[1] : thumbs[0];
-
-        DrawRotatedThumbnail(g, first, new RectangleF(28, 22, 136, 150), -8f, 16);
-        DrawRotatedThumbnail(g, second, new RectangleF(92, 22, 136, 150), 8f, 16);
-
-        var lipRect = new RectangleF(14, 148, 228, 90);
-        using var lipPath = RoundedRect(lipRect, 20);
-        FillShellSurface(g, lipPath, lipRect, shell, primary, secondary, alpha: 218);
+        var t0 = thumbs[0];
+        var t1 = thumbs.Count > 1 ? thumbs[1] : t0;
+        DrawRotatedThumbnail(g, t0, new RectangleF(24, 22, 138, 152), -9f, 16);
+        DrawRotatedThumbnail(g, t1, new RectangleF(94, 22, 138, 152), 9f, 16);
+        DrawFluentFrontCover(g, shell, primary, secondary, topY: 148, height: 84, alpha: 222);
     }
 
     private static void DrawStack3Peek(Graphics g, FolderShellStyle shell, Color primary, Color secondary, List<Bitmap> thumbs)
@@ -250,23 +297,19 @@ public static class FolderStyleComposer
         var t0 = thumbs[0];
         var t1 = thumbs.Count > 1 ? thumbs[1] : t0;
         var t2 = thumbs.Count > 2 ? thumbs[2] : t1;
-
-        DrawRoundedThumbnail(g, t2, new RectangleF(56, 10, 144, 144), 14, borderWidth: 2f);
-        DrawRoundedThumbnail(g, t1, new RectangleF(42, 28, 172, 156), 16, borderWidth: 2.5f);
-        DrawRoundedThumbnail(g, t0, new RectangleF(28, 48, 200, 156), 18, borderWidth: 3f);
-
-        var lipRect = new RectangleF(14, 162, 228, 76);
-        using var lipPath = RoundedRect(lipRect, 20);
-        FillShellSurface(g, lipPath, lipRect, shell, primary, secondary, alpha: 210);
+        DrawRoundedThumbnail(g, t2, new RectangleF(56, 10, 144, 140), 14, borderWidth: 2f, withDropShadow: true);
+        DrawRoundedThumbnail(g, t1, new RectangleF(40, 28, 176, 152), 16, borderWidth: 2.4f, withDropShadow: true);
+        DrawRoundedThumbnail(g, t0, new RectangleF(26, 48, 204, 152), 18, borderWidth: 2.8f, withDropShadow: true);
+        DrawFluentFrontCover(g, shell, primary, secondary, topY: 162, height: 70, alpha: 214);
     }
 
     private static void FillShellSurface(Graphics g, GraphicsPath path, RectangleF rect, FolderShellStyle shell, Color primary, Color secondary, int alpha)
     {
         if (shell == FolderShellStyle.DarkNeon)
         {
-            using var brush = new LinearGradientBrush(rect, Color.FromArgb(alpha, 28, 34, 48), Color.FromArgb(alpha, 15, 20, 32), 135f);
+            using var brush = new LinearGradientBrush(rect, Color.FromArgb(alpha, 30, 38, 54), Color.FromArgb(alpha, 14, 18, 30), 135f);
             g.FillPath(brush, path);
-            using var neonPen = new Pen(Color.FromArgb(220, primary), 3.2f);
+            using var neonPen = new Pen(Color.FromArgb(230, primary), 3.2f);
             g.DrawPath(neonPen, path);
             return;
         }
@@ -275,31 +318,33 @@ public static class FolderStyleComposer
         {
             using var brush = new SolidBrush(Color.FromArgb(alpha, secondary));
             g.FillPath(brush, path);
-            using var pen = new Pen(Color.FromArgb(210, primary), 3f);
+            using var pen = new Pen(Color.FromArgb(220, primary), 3f);
             g.DrawPath(pen, path);
             return;
         }
 
-        var c1 = Color.FromArgb(alpha, primary);
-        var c2 = Color.FromArgb(alpha, secondary);
-        using (var brush = new LinearGradientBrush(rect, c1, c2, 140f))
+        var lightTop = Blend(primary, Color.White, 0.16f);
+        using (var brush = new LinearGradientBrush(rect, Color.FromArgb(alpha, lightTop), Color.FromArgb(alpha, secondary), 145f))
         {
             g.FillPath(brush, path);
         }
-
-        // Fluent 玻璃高光与描边
-        int glossAlpha = shell == FolderShellStyle.FluentGlass ? 70 : 42;
-        using var hiPen = new Pen(Color.FromArgb(glossAlpha + 60, 255, 255, 255), 2f);
+        using var hiPen = new Pen(Color.FromArgb(shell == FolderShellStyle.FluentGlass ? 135 : 90, 255, 255, 255), 2f);
         g.DrawPath(hiPen, path);
     }
 
-    private static void DrawRoundedThumbnail(Graphics g, Bitmap thumb, RectangleF rect, float radius, float borderWidth = 1.6f)
+    private static void DrawRoundedThumbnail(Graphics g, Bitmap thumb, RectangleF rect, float radius, float borderWidth = 1.6f, bool withDropShadow = false)
     {
+        if (withDropShadow)
+        {
+            using var sp = RoundedRect(new RectangleF(rect.X, rect.Y + 6, rect.Width, rect.Height), radius);
+            using var sb = new SolidBrush(Color.FromArgb(72, 0, 0, 0));
+            g.FillPath(sb, sp);
+        }
+
         using var path = RoundedRect(rect, radius);
         var state = g.Save();
         g.SetClip(path);
 
-        // Cover-fill 裁剪，保证无黑边铺满卡片
         double scale = Math.Max(rect.Width / thumb.Width, rect.Height / thumb.Height);
         float drawW = (float)(thumb.Width * scale);
         float drawH = (float)(thumb.Height * scale);
@@ -308,7 +353,7 @@ public static class FolderStyleComposer
         g.DrawImage(thumb, dx, dy, drawW, drawH);
 
         g.Restore(state);
-        using var pen = new Pen(Color.FromArgb(145, 255, 255, 255), borderWidth);
+        using var pen = new Pen(Color.FromArgb(165, 255, 255, 255), borderWidth);
         g.DrawPath(pen, path);
     }
 
@@ -320,21 +365,25 @@ public static class FolderStyleComposer
         g.TranslateTransform(cx, cy);
         g.RotateTransform(angleDeg);
         g.TranslateTransform(-cx, -cy);
-        DrawRoundedThumbnail(g, thumb, rect, radius, borderWidth: 2.5f);
+        DrawRoundedThumbnail(g, thumb, rect, radius, borderWidth: 2.5f, withDropShadow: true);
         g.Restore(state);
     }
 
-    private static void DrawCornerBadge(Graphics g, string badgeKey)
+    private static void DrawCornerBadge(Graphics g, string badgeKey, Color accent)
     {
-        var rect = new RectangleF(176, 176, 66, 66);
+        var rect = new RectangleF(176, 174, 66, 66);
+        using (var sp = RoundedRect(new RectangleF(rect.X, rect.Y + 4, rect.Width, rect.Height), 18))
+        using (var sb = new SolidBrush(Color.FromArgb(80, 0, 0, 0)))
+            g.FillPath(sb, sp);
+
         using (var path = RoundedRect(rect, 18))
-        using (var bg = new SolidBrush(Color.FromArgb(232, 22, 26, 36)))
-        using (var border = new Pen(Color.FromArgb(160, 255, 255, 255), 2.2f))
+        using (var bg = new SolidBrush(Color.FromArgb(238, 22, 26, 36)))
+        using (var border = new Pen(Color.FromArgb(190, accent), 2.4f))
         {
             g.FillPath(bg, path);
             g.DrawPath(border, path);
         }
-        DrawBadgeGlyph(g, badgeKey, new RectangleF(186, 186, 46, 46), isCorner: true);
+        DrawBadgeGlyph(g, badgeKey, new RectangleF(186, 184, 46, 46), isCorner: true);
     }
 
     private static void DrawBadgeGlyph(Graphics g, string badgeKey, RectangleF box, bool isCorner)
@@ -353,14 +402,43 @@ public static class FolderStyleComposer
         };
         if (string.IsNullOrEmpty(glyph)) return;
 
-        float fontSize = isCorner ? box.Width * 0.62f : box.Width * 0.68f;
+        float fontSize = isCorner ? box.Width * 0.64f : box.Width * 0.72f;
         using var font = new Font("Segoe Fluent Icons", fontSize, FontStyle.Regular, GraphicsUnit.Pixel);
         using var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-        using var shadow = new SolidBrush(Color.FromArgb(80, 0, 0, 0));
-        using var fg = new SolidBrush(Color.FromArgb(245, 255, 255, 255));
-        var shadowBox = new RectangleF(box.X, box.Y + 2, box.Width, box.Height);
-        g.DrawString(glyph, font, shadow, shadowBox, fmt);
+        using var shadow = new SolidBrush(Color.FromArgb(95, 0, 0, 0));
+        using var fg = new SolidBrush(Color.FromArgb(250, 255, 255, 255));
+        g.DrawString(glyph, font, shadow, new RectangleF(box.X, box.Y + 2, box.Width, box.Height), fmt);
         g.DrawString(glyph, font, fg, box, fmt);
+    }
+
+    private static List<byte[]> CreateDemoThumbnails()
+    {
+        (Color C1, Color C2, string Glyph)[] specs =
+        [
+            (Color.FromArgb(59, 130, 246), Color.FromArgb(168, 85, 247), "\uE7FC"),
+            (Color.FromArgb(16, 185, 129), Color.FromArgb(6, 182, 212),  "\uEB9F"),
+            (Color.FromArgb(245, 158, 11), Color.FromArgb(239, 68, 68),  "\uE714"),
+            (Color.FromArgb(99, 102, 241), Color.FromArgb(14, 165, 233), "\uE734"),
+        ];
+
+        var list = new List<byte[]>(4);
+        foreach (var (c1, c2, glyph) in specs)
+        {
+            using var bmp = new Bitmap(128, 128, PixelFormat.Format32bppArgb);
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.SmoothingMode = SmoothingMode.HighQuality;
+                using var bg = new LinearGradientBrush(new Rectangle(0, 0, 128, 128), c1, c2, 135f);
+                g.FillRectangle(bg, 0, 0, 128, 128);
+                using var font = new Font("Segoe Fluent Icons", 52f, FontStyle.Regular, GraphicsUnit.Pixel);
+                using var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+                g.DrawString(glyph, font, Brushes.White, new RectangleF(0, 0, 128, 128), fmt);
+            }
+            using var ms = new MemoryStream();
+            bmp.Save(ms, ImageFormat.Png);
+            list.Add(ms.ToArray());
+        }
+        return list;
     }
 
     private static GraphicsPath RoundedRect(RectangleF bounds, float radius)

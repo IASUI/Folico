@@ -64,8 +64,12 @@ public sealed partial class MainWindow : Window
     private string _filterMode = "all"; // all | unset | set
     private bool _styleIsCategoryMode;
     private FolderPeekLayout _styleLayout = FolderPeekLayout.Grid4;
+    private FolderShellStyle _styleShell = FolderShellStyle.FluentGlass;
+    private int _styleColorIdx = 0;
+    private int _styleBadgeIdx = 1;
+    private bool _previewLightBg;
     private string? _customFramePath;
-    private List<byte[]> _styleThumbs = [];
+    private List<HarvestedThumb> _styleThumbs = [];
     private bool _isInitializing = true;
 
     private SubclassProc? _subclassProc;
@@ -80,18 +84,29 @@ public sealed partial class MainWindow : Window
     [DllImport("comctl32.dll")] private static extern nint DefSubclassProc(nint hWnd, uint uMsg, nuint wParam, nint lParam);
     [DllImport("user32.dll")] private static extern uint GetDpiForWindow(nint hWnd);
 
-    private static readonly (string Primary, string Secondary)[] ColorPairs =
+    private static readonly (string Name, string Primary, string Secondary, Color SwatchA, Color SwatchB)[] ColorPairs =
     [
-        ("#38BDF8", "#1D4ED8"),
-        ("#A78BFA", "#5B21B6"),
-        ("#34D399", "#047857"),
-        ("#FBBF24", "#B45309"),
-        ("#FB7185", "#BE123C"),
-        ("#22D3EE", "#0E7490"),
-        ("#94A3B8", "#334155"),
+        ("宝石蓝", "#38BDF8", "#1D4ED8", Color.FromArgb(255, 56, 189, 248), Color.FromArgb(255, 29, 78, 216)),
+        ("幻影紫", "#A78BFA", "#5B21B6", Color.FromArgb(255, 167, 139, 250), Color.FromArgb(255, 91, 33, 182)),
+        ("翡翠绿", "#34D399", "#047857", Color.FromArgb(255, 52, 211, 153), Color.FromArgb(255, 4, 120, 87)),
+        ("琥珀金", "#FBBF24", "#C2410C", Color.FromArgb(255, 251, 191, 36), Color.FromArgb(255, 194, 65, 12)),
+        ("绯樱红", "#FB7185", "#BE123C", Color.FromArgb(255, 251, 113, 133), Color.FromArgb(255, 190, 18, 60)),
+        ("极光青", "#22D3EE", "#0E7490", Color.FromArgb(255, 34, 211, 238), Color.FromArgb(255, 14, 116, 144)),
+        ("曜石灰", "#94A3B8", "#334155", Color.FromArgb(255, 148, 163, 184), Color.FromArgb(255, 51, 65, 85)),
     ];
 
-    private static readonly string[] BadgeKeys = ["none", "game", "video", "photo", "music", "tools", "code", "star", "docs"];
+    private static readonly (string Key, string Label, string Glyph)[] BadgeDefs =
+    [
+        ("none",  "无角标", "\uE711"),
+        ("game",  "游戏",   "\uE7FC"),
+        ("video", "影视",   "\uE714"),
+        ("photo", "相册",   "\uEB9F"),
+        ("music", "音乐",   "\uE8D6"),
+        ("tools", "工具",   "\uE90F"),
+        ("code",  "代码",   "\uE943"),
+        ("star",  "收藏",   "\uE734"),
+        ("docs",  "文档",   "\uE8A5"),
+    ];
 
     public MainWindow()
     {
@@ -117,7 +132,7 @@ public sealed partial class MainWindow : Window
         ConfigureWindowChrome();
         ApplyAppearanceFromSettings();
         InitializeControlsFromSettings();
-        BuildCategoryPresetButtons();
+        BuildStyleStudioVisuals();
         _isInitializing = false;
 
         RootGrid.ActualThemeChanged += (_, _) => SyncTitleBarColors();
@@ -268,6 +283,18 @@ public sealed partial class MainWindow : Window
 
         if (tag == "library") RenderIconLibrary();
         else if (tag == "exclusion") RenderExclusionLibrary();
+        else if (tag == "styles")
+        {
+            UpdateStyleTargetHeader();
+            if (_selectedFolder is not null && _styleThumbs.Count == 0)
+            {
+                _ = HarvestThumbsForSelectedAsync();
+            }
+            else
+            {
+                UpdateStylePreview();
+            }
+        }
     }
 
     // ==================== 页面 1：文件夹工作台 ====================
@@ -422,6 +449,10 @@ public sealed partial class MainWindow : Window
 
     private void SelectFolder(FolderCardVm vm)
     {
+        if (_selectedFolder is null || !string.Equals(_selectedFolder.FolderPath, vm.FolderPath, StringComparison.OrdinalIgnoreCase))
+        {
+            _styleThumbs.Clear();
+        }
         _selectedFolder = vm;
         InspectorNameText.Text = vm.Name;
         InspectorStatusText.Text = vm.Inspection.HasIcon
@@ -651,26 +682,315 @@ public sealed partial class MainWindow : Window
         RenderFolderGrid();
     }
 
-    // ==================== 页面 2：文件夹样式工坊 ====================
-    private void BuildCategoryPresetButtons()
+    // ==================== 页面 2：文件夹样式工坊（全可视化交互） ====================
+    private void BuildStyleStudioVisuals()
     {
-        CategoryPresetButtonsPanel.Children.Clear();
-        foreach (var preset in FolderStyleComposer.BuiltInCategoryPresets)
+        BuildPeekLayoutCards();
+        BuildCategoryPresetCards();
+        BuildShellStylePills();
+        BuildColorSwatches();
+        BuildBadgeButtons();
+        RenderThumbSlots();
+        UpdateStyleTargetHeader();
+    }
+
+    private void UpdateStyleTargetHeader()
+    {
+        if (StyleTargetSubtitle is null || ApplyStyleBtnText is null) return;
+        if (_selectedFolder is not null)
         {
-            var btn = new Button { Content = preset.Name, Padding = new Thickness(10, 6, 10, 6) };
+            StyleTargetSubtitle.Text = $"当前目标文件夹：{_selectedFolder.Name}（{_selectedFolder.FolderPath}）";
+            ApplyStyleBtnText.Text = $"合成并应用到「{_selectedFolder.Name}」";
+        }
+        else
+        {
+            StyleTargetSubtitle.Text = "当前为效果预览模式；在「文件夹工作台」选中任意文件夹后即可自动抓取内容并一键应用";
+            ApplyStyleBtnText.Text = "合成并应用到当前选中文件夹";
+        }
+    }
+
+    private void BuildPeekLayoutCards()
+    {
+        PeekLayoutsGrid.Children.Clear();
+        (FolderPeekLayout Layout, string Title, string Sub)[] defs =
+        [
+            (FolderPeekLayout.Grid4,  "四宫格视窗", "2×2 大视野合集"),
+            (FolderPeekLayout.Hero1,  "单图大封面", "高清大图探出"),
+            (FolderPeekLayout.Fan2,   "双卡扇形",   "双封面微倾展开"),
+            (FolderPeekLayout.Stack3, "三联堆叠",   "多图错落层叠"),
+        ];
+
+        var col = ColorPairs[_styleColorIdx];
+        for (int i = 0; i < defs.Length; i++)
+        {
+            var (layout, title, sub) = defs[i];
+            bool active = _styleLayout == layout;
+            var card = new Border
+            {
+                Background = (Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"],
+                BorderBrush = active
+                    ? new SolidColorBrush(Color.FromArgb(255, 56, 189, 248))
+                    : (Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"],
+                BorderThickness = new Thickness(active ? 2 : 1),
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(10, 10, 10, 10)
+            };
+
+            var sp = new StackPanel { Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center };
+            var img = new Image { Width = 62, Height = 62, HorizontalAlignment = HorizontalAlignment.Center };
+            var previewPng = FolderStyleComposer.ComposePreviewPng(
+                new FolderStyleConfig(_styleShell, layout, col.Primary, col.Secondary, "none"),
+                _styleThumbs.Select(t => t.PngBytes).ToList(),
+                useDemoIfEmpty: true);
+            _ = SetImageFromPngBytesAsync(img, previewPng);
+
+            sp.Children.Add(img);
+            sp.Children.Add(new TextBlock { Text = title, FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center });
+            sp.Children.Add(new TextBlock { Text = sub, FontSize = 10, Opacity = 0.65, HorizontalAlignment = HorizontalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
+            card.Child = sp;
+
+            var capLayout = layout;
+            card.PointerPressed += (_, _) => SetPeekLayout(capLayout);
+            Grid.SetColumn(card, i);
+            PeekLayoutsGrid.Children.Add(card);
+        }
+    }
+
+    private void BuildCategoryPresetCards()
+    {
+        CategoryPresetsGrid.Children.Clear();
+        var presets = FolderStyleComposer.BuiltInCategoryPresets;
+        for (int i = 0; i < presets.Count; i++)
+        {
+            var preset = presets[i];
+            var card = new Border
+            {
+                Background = (Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"],
+                BorderBrush = (Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"],
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(10, 10, 10, 10)
+            };
+
+            var sp = new StackPanel { Spacing = 5, HorizontalAlignment = HorizontalAlignment.Center };
+            var img = new Image { Width = 54, Height = 54, HorizontalAlignment = HorizontalAlignment.Center };
+            var png = FolderStyleComposer.ComposePreviewPng(preset.Style, null, useDemoIfEmpty: false);
+            _ = SetImageFromPngBytesAsync(img, png);
+
+            sp.Children.Add(img);
+            sp.Children.Add(new TextBlock { Text = preset.Name, FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center });
+            sp.Children.Add(new TextBlock { Text = preset.Description, FontSize = 10, Opacity = 0.65, HorizontalAlignment = HorizontalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
+            card.Child = sp;
+
             var cap = preset;
-            btn.Click += (_, _) =>
+            card.PointerPressed += (_, _) =>
             {
                 _styleIsCategoryMode = true;
-                ShellStyleBox.SelectedIndex = (int)cap.Style.ShellStyle;
-                int bIdx = Array.IndexOf(BadgeKeys, cap.Style.BadgeKey);
-                if (bIdx >= 0) StyleBadgeBox.SelectedIndex = bIdx;
+                _styleShell = cap.Style.ShellStyle;
                 int cIdx = Array.FindIndex(ColorPairs, p => p.Primary.Equals(cap.Style.PrimaryColorHex, StringComparison.OrdinalIgnoreCase));
-                if (cIdx >= 0) StyleColorBox.SelectedIndex = cIdx;
+                if (cIdx >= 0) _styleColorIdx = cIdx;
+                int bIdx = Array.FindIndex(BadgeDefs, b => b.Key.Equals(cap.Style.BadgeKey, StringComparison.OrdinalIgnoreCase));
+                if (bIdx >= 0) _styleBadgeIdx = bIdx;
+                BuildShellStylePills();
+                BuildColorSwatches();
+                BuildBadgeButtons();
                 UpdateStylePreview();
             };
-            CategoryPresetButtonsPanel.Children.Add(btn);
+
+            Grid.SetColumn(card, i % 4);
+            Grid.SetRow(card, i / 4);
+            CategoryPresetsGrid.Children.Add(card);
         }
+    }
+
+    private void BuildShellStylePills()
+    {
+        ShellStylePillsPanel.Children.Clear();
+        (FolderShellStyle Style, string Name)[] shells =
+        [
+            (FolderShellStyle.FluentGlass, "Fluent 磨砂玻璃"),
+            (FolderShellStyle.ClassicSoft, "经典立体"),
+            (FolderShellStyle.FlatBorder,  "极简扁平"),
+            (FolderShellStyle.DarkNeon,    "暗黑霓虹"),
+        ];
+        var acc = (Style)Application.Current.Resources["AccentButtonStyle"];
+        var def = (Style)Application.Current.Resources["DefaultButtonStyle"];
+        foreach (var (s, name) in shells)
+        {
+            var btn = new Button
+            {
+                Content = name,
+                Padding = new Thickness(11, 5, 11, 5),
+                FontSize = 12,
+                Style = _styleShell == s ? acc : def
+            };
+            var cap = s;
+            btn.Click += (_, _) =>
+            {
+                _styleShell = cap;
+                BuildShellStylePills();
+                BuildPeekLayoutCards();
+                UpdateStylePreview();
+            };
+            ShellStylePillsPanel.Children.Add(btn);
+        }
+    }
+
+    private void BuildColorSwatches()
+    {
+        ColorSwatchesPanel.Children.Clear();
+        for (int i = 0; i < ColorPairs.Length; i++)
+        {
+            var c = ColorPairs[i];
+            bool active = _styleColorIdx == i;
+            var ring = new Border
+            {
+                Width = 30,
+                Height = 30,
+                CornerRadius = new CornerRadius(15),
+                Padding = new Thickness(2),
+                BorderThickness = new Thickness(active ? 2 : 0),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(255, 56, 189, 248))
+            };
+            var dot = new Border
+            {
+                CornerRadius = new CornerRadius(13),
+                Background = new LinearGradientBrush
+                {
+                    StartPoint = new Windows.Foundation.Point(0, 0),
+                    EndPoint = new Windows.Foundation.Point(1, 1),
+                    GradientStops =
+                    {
+                        new GradientStop { Color = c.SwatchA, Offset = 0 },
+                        new GradientStop { Color = c.SwatchB, Offset = 1 }
+                    }
+                }
+            };
+            ToolTipService.SetToolTip(ring, c.Name);
+            ring.Child = dot;
+            int idxCap = i;
+            ring.PointerPressed += (_, _) =>
+            {
+                _styleColorIdx = idxCap;
+                BuildColorSwatches();
+                BuildPeekLayoutCards();
+                UpdateStylePreview();
+            };
+            ColorSwatchesPanel.Children.Add(ring);
+        }
+    }
+
+    private void BuildBadgeButtons()
+    {
+        BadgeButtonsGrid.Children.Clear();
+        var acc = (Style)Application.Current.Resources["AccentButtonStyle"];
+        var def = (Style)Application.Current.Resources["DefaultButtonStyle"];
+        for (int i = 0; i < BadgeDefs.Length; i++)
+        {
+            var b = BadgeDefs[i];
+            var btn = new Button
+            {
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Padding = new Thickness(8, 5, 8, 5),
+                Style = _styleBadgeIdx == i ? acc : def,
+                Content = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 5,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Children =
+                    {
+                        new FontIcon { FontFamily = (FontFamily)Application.Current.Resources["SymbolThemeFontFamily"], Glyph = b.Glyph, FontSize = 12 },
+                        new TextBlock { Text = b.Label, FontSize = 11 }
+                    }
+                }
+            };
+            int idxCap = i;
+            btn.Click += (_, _) =>
+            {
+                _styleBadgeIdx = idxCap;
+                BuildBadgeButtons();
+                UpdateStylePreview();
+            };
+            Grid.SetColumn(btn, i % 5);
+            Grid.SetRow(btn, i / 5);
+            BadgeButtonsGrid.Children.Add(btn);
+        }
+    }
+
+    private void RenderThumbSlots()
+    {
+        ThumbSlotsGrid.Children.Clear();
+        var demos = FolderStyleComposer.GetDemoThumbnails();
+
+        for (int i = 0; i < 4; i++)
+        {
+            bool hasReal = i < _styleThumbs.Count;
+            var slot = new Border
+            {
+                Background = (Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"],
+                BorderBrush = (Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"],
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(8, 7, 8, 7)
+            };
+
+            var row = new Grid { ColumnSpacing = 8 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            var img = new Image { Width = 38, Height = 38 };
+            var pngBytes = hasReal ? _styleThumbs[i].PngBytes : demos[i];
+            _ = SetImageFromPngBytesAsync(img, pngBytes);
+            var imgBox = new Border { Width = 38, Height = 38, CornerRadius = new CornerRadius(6), Child = img, Opacity = hasReal ? 1.0 : 0.48 };
+
+            var textStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 1 };
+            textStack.Children.Add(new TextBlock
+            {
+                Text = hasReal ? _styleThumbs[i].Label : $"槽位 {i + 1}（示例）",
+                FontSize = 11,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+            textStack.Children.Add(new TextBlock { Text = "点击换图", FontSize = 10, Opacity = 0.62 });
+
+            Grid.SetColumn(textStack, 1);
+            row.Children.Add(imgBox);
+            row.Children.Add(textStack);
+            slot.Child = row;
+
+            int slotIdx = i;
+            slot.PointerPressed += async (_, _) => await ReplaceSingleThumbSlotAsync(slotIdx);
+            Grid.SetColumn(slot, i);
+            ThumbSlotsGrid.Children.Add(slot);
+        }
+    }
+
+    private async Task ReplaceSingleThumbSlotAsync(int slotIdx)
+    {
+        var file = await PickImageOrIcoFileAsync();
+        if (file is null) return;
+        try
+        {
+            var ico = await Task.Run(() => IcoCodec.ConvertImageFileToPngIco(file.Path));
+            var png = IcoCodec.ExtractBestPng(ico);
+            var item = new HarvestedThumb(file.Path, file.Name, png);
+            if (slotIdx < _styleThumbs.Count) _styleThumbs[slotIdx] = item;
+            else _styleThumbs.Add(item);
+            StyleThumbCountText.Text = $"已就绪 {_styleThumbs.Count} 张真实素材（已手动自定义）";
+            RenderThumbSlots();
+            BuildPeekLayoutCards();
+            UpdateStylePreview();
+        }
+        catch { }
+    }
+
+    private void TogglePreviewBg_Click(object sender, RoutedEventArgs e)
+    {
+        _previewLightBg = !_previewLightBg;
+        StylePreviewStage.Background = new SolidColorBrush(_previewLightBg
+            ? Color.FromArgb(255, 226, 232, 240)
+            : Color.FromArgb(255, 24, 27, 34));
     }
 
     private void StyleModePeek_Click(object sender, RoutedEventArgs e)
@@ -693,40 +1013,43 @@ public sealed partial class MainWindow : Window
         UpdateStylePreview();
     }
 
-    private void LayoutGrid4_Click(object sender, RoutedEventArgs e) => SetPeekLayout(FolderPeekLayout.Grid4);
-    private void LayoutHero1_Click(object sender, RoutedEventArgs e) => SetPeekLayout(FolderPeekLayout.Hero1);
-    private void LayoutFan2_Click(object sender, RoutedEventArgs e) => SetPeekLayout(FolderPeekLayout.Fan2);
-    private void LayoutStack3_Click(object sender, RoutedEventArgs e) => SetPeekLayout(FolderPeekLayout.Stack3);
-
     private void SetPeekLayout(FolderPeekLayout layout)
     {
         _styleLayout = layout;
-        var acc = (Style)Application.Current.Resources["AccentButtonStyle"];
-        var def = (Style)Application.Current.Resources["DefaultButtonStyle"];
-        LayoutGrid4Btn.Style = layout == FolderPeekLayout.Grid4 ? acc : def;
-        LayoutHero1Btn.Style = layout == FolderPeekLayout.Hero1 ? acc : def;
-        LayoutFan2Btn.Style = layout == FolderPeekLayout.Fan2 ? acc : def;
-        LayoutStack3Btn.Style = layout == FolderPeekLayout.Stack3 ? acc : def;
+        BuildPeekLayoutCards();
         UpdateStylePreview();
     }
 
-    private void StyleParam_Changed(object sender, SelectionChangedEventArgs e) { if (!_isInitializing) UpdateStylePreview(); }
-
     private FolderStyleConfig BuildCurrentStyleConfig()
     {
-        var shell = (FolderShellStyle)Math.Clamp(ShellStyleBox.SelectedIndex, 0, 3);
-        var color = ColorPairs[Math.Clamp(StyleColorBox.SelectedIndex, 0, ColorPairs.Length - 1)];
-        var badge = BadgeKeys[Math.Clamp(StyleBadgeBox.SelectedIndex, 0, BadgeKeys.Length - 1)];
+        var color = ColorPairs[Math.Clamp(_styleColorIdx, 0, ColorPairs.Length - 1)];
+        var badge = BadgeDefs[Math.Clamp(_styleBadgeIdx, 0, BadgeDefs.Length - 1)].Key;
         var layout = _styleIsCategoryMode ? FolderPeekLayout.CategoryOnly : _styleLayout;
-        return new FolderStyleConfig(shell, layout, color.Primary, color.Secondary, badge, _customFramePath);
+        return new FolderStyleConfig(_styleShell, layout, color.Primary, color.Secondary, badge, _customFramePath);
     }
 
     private void UpdateStylePreview()
     {
         if (StyleLivePreviewImg is null) return;
         var cfg = BuildCurrentStyleConfig();
-        var png = FolderStyleComposer.ComposePreviewPng(cfg, _styleThumbs);
+        var rawThumbs = _styleThumbs.Select(t => t.PngBytes).ToList();
+        var png = FolderStyleComposer.ComposePreviewPng(cfg, rawThumbs, useDemoIfEmpty: true);
         _ = SetImageFromPngBytesAsync(StyleLivePreviewImg, png);
+
+        var colName = ColorPairs[Math.Clamp(_styleColorIdx, 0, ColorPairs.Length - 1)].Name;
+        var layoutName = _styleIsCategoryMode
+            ? $"分类预设 · {BadgeDefs[Math.Clamp(_styleBadgeIdx, 0, BadgeDefs.Length - 1)].Label}"
+            : _styleLayout switch
+            {
+                FolderPeekLayout.Hero1 => "单图大封面",
+                FolderPeekLayout.Fan2 => "双卡扇形",
+                FolderPeekLayout.Stack3 => "三联堆叠",
+                _ => "四宫格视窗"
+            };
+        StylePreviewMetaTitle.Text = $"{layoutName} · {colName}";
+        StylePreviewMetaSub.Text = _styleThumbs.Count > 0 || _styleIsCategoryMode
+            ? $"PNG 无损压缩 ICO · 完整 6 尺寸 · 约 {Math.Max(28, png.Length / 1024 + 14)} KB"
+            : "当前为示例预览 · 选中文件夹将自动抓取真实图片/视频";
     }
 
     private async void HarvestThumbs_Click(object sender, RoutedEventArgs e) => await HarvestThumbsForSelectedAsync();
@@ -739,8 +1062,13 @@ public sealed partial class MainWindow : Window
             return;
         }
         var target = _selectedFolder.FolderPath;
-        _styleThumbs = await Task.Run(() => _scanner.HarvestInnerThumbnails(target, _exclusions, _writer, maxCount: 4));
-        StyleThumbCountText.Text = $"已抓取 {_styleThumbs.Count} 张内部素材";
+        StyleThumbCountText.Text = $"正在智能抓取「{_selectedFolder.Name}」内的图片 / 视频 / 图标...";
+        _styleThumbs = await Task.Run(() => _scanner.HarvestInnerThumbnailsDetailed(target, _exclusions, _writer, maxCount: 4));
+        StyleThumbCountText.Text = _styleThumbs.Count > 0
+            ? $"已从「{_selectedFolder.Name}」智能抓取 {_styleThumbs.Count} 张高清素材（已自动过滤碎图与去重）"
+            : $"「{_selectedFolder.Name}」内未发现有效高清图片或视频，可点击下方槽位手动选图或截图补充";
+        RenderThumbSlots();
+        BuildPeekLayoutCards();
         UpdateStylePreview();
     }
 
@@ -749,9 +1077,11 @@ public sealed partial class MainWindow : Window
         var ico = await RunSquareSnipWithWindowHideAsync();
         if (ico is null) return;
         var png = IcoCodec.ExtractBestPng(ico);
-        _styleThumbs.Insert(0, png);
+        _styleThumbs.Insert(0, new HarvestedThumb("", $"截图_{DateTime.Now:HHmmss}", png));
         if (_styleThumbs.Count > 4) _styleThumbs = _styleThumbs.Take(4).ToList();
-        StyleThumbCountText.Text = $"已就绪 {_styleThumbs.Count} 张素材（含截图）";
+        StyleThumbCountText.Text = $"已就绪 {_styleThumbs.Count} 张素材（含 1:1 截图）";
+        RenderThumbSlots();
+        BuildPeekLayoutCards();
         UpdateStylePreview();
     }
 
@@ -783,7 +1113,8 @@ public sealed partial class MainWindow : Window
         {
             await HarvestThumbsForSelectedAsync();
         }
-        var ico = await Task.Run(() => FolderStyleComposer.ComposeIco(cfg, _styleThumbs));
+        var rawThumbs = _styleThumbs.Select(t => t.PngBytes).ToList();
+        var ico = await Task.Run(() => FolderStyleComposer.ComposeIco(cfg, rawThumbs));
         var res = await _writer.ApplyIconBytesAsync(_selectedFolder.FolderPath, ico);
 
         if (!_styleIsCategoryMode && StyleAutoWatchToggle.IsOn)
