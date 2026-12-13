@@ -89,11 +89,33 @@ jobs:
       - name: Assemble Packages & Build Inno Setup
         shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
           Copy-Item target/release/Folico.exe dist/portable/Folico.exe -Force
           Copy-Item target/release/Folico.exe dist/standalone/Folico.exe -Force
+
+          # 清理除 zh-CN / en-US 外的冗余多语言目录与调试符号
+          foreach ($appDir in @("dist/portable/app", "dist/standalone/app")) {
+            Get-ChildItem -Path $appDir -Filter "*.pdb" -Recurse | Remove-Item -Force -ErrorAction SilentlyContinue
+          }
+
+          # 1. 先编译 Setup 安装包（不含 .portable 标记，默认走系统规范目录 %APPDATA%/%LOCALAPPDATA% + 支持自定义迁移）
+          iscc /DMyAppVersion=${{ steps.ver.outputs.core_version }} installer/Folico.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          # 2. 再写入 .portable 标记到 Portable / Standalone 暂存目录后压缩打包
+          Set-Content -Path "dist/portable/.portable" -Value "Folico portable mode marker" -Encoding UTF8
+          Set-Content -Path "dist/standalone/.portable" -Value "Folico portable mode marker" -Encoding UTF8
           7z a -tzip -mx=7 -mmt=on dist/Folico-Portable-win-x64.zip ./dist/portable/*
           7z a -tzip -mx=7 -mmt=on dist/Folico-Standalone-win-x64.zip ./dist/standalone/*
-          iscc /DMyAppVersion=${{ steps.ver.outputs.core_version }} installer/Folico.iss
+
+          # 3. 生成无重复项的 SHA256SUMS.txt
+          $checksumLines = @()
+          foreach ($f in @("Folico-Setup-win-x64.exe", "Folico-Portable-win-x64.zip", "Folico-Standalone-win-x64.zip")) {
+            $full = Join-Path "dist" $f
+            $h = (Get-FileHash -Path $full -Algorithm SHA256).Hash.ToLowerInvariant()
+            $checksumLines += "$h  $f"
+          }
+          $checksumLines | Set-Content -Path "dist/SHA256SUMS.txt" -Encoding ASCII
 
       - name: Attest Build Provenance
         if: startsWith(github.ref, 'refs/tags/v')
@@ -134,6 +156,7 @@ jobs:
             dist/Folico-Setup-win-x64.exe
             dist/Folico-Portable-win-x64.zip
             dist/Folico-Standalone-win-x64.zip
+            dist/SHA256SUMS.txt
 
       - name: Cleanup Superseded Pre-releases on Stable Tag
         if: startsWith(github.ref, 'refs/tags/v') && steps.ver.outputs.is_prerelease == 'false'

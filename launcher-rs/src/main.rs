@@ -124,6 +124,54 @@ fn parse_watched_folders(json_path: &Path) -> Vec<String> {
     folders
 }
 
+fn extract_json_string_field(json_path: &Path, field: &str) -> Option<String> {
+    let text = fs::read_to_string(json_path).ok()?;
+    let needle = format!("\"{}\"", field);
+    let idx = text.find(&needle)?;
+    let rest = &text[idx + needle.len()..];
+    let colon = rest.find(':')?;
+    let rest = &rest[colon + 1..];
+    let q1 = rest.find('"')?;
+    let rest = &rest[q1 + 1..];
+    let mut val = String::new();
+    let mut chars = rest.chars();
+    while let Some(ch) = chars.next() {
+        if ch == '\\' {
+            if let Some(esc) = chars.next() {
+                match esc {
+                    '\\' => val.push('\\'),
+                    '"' => val.push('"'),
+                    other => val.push(other),
+                }
+            }
+        } else if ch == '"' {
+            break;
+        } else {
+            val.push(ch);
+        }
+    }
+    if val.trim().is_empty() { None } else { Some(val.trim().to_string()) }
+}
+
+fn resolve_active_watch_json(root: &Path) -> PathBuf {
+    let is_portable = root.join(".portable").exists()
+        || (!root.join("unins000.exe").exists() && root.join("data").is_dir());
+    let roaming = env::var("APPDATA").unwrap_or_default();
+    let pointer = if is_portable {
+        root.join("storage.json")
+    } else {
+        PathBuf::from(&roaming).join("Folico").join("storage.json")
+    };
+    if let Some(custom_root) = extract_json_string_field(&pointer, "DataRoot") {
+        return PathBuf::from(custom_root).join("data").join("peek-watches.json");
+    }
+    if is_portable {
+        root.join("data").join("peek-watches.json")
+    } else {
+        PathBuf::from(&roaming).join("Folico").join("peek-watches.json")
+    }
+}
+
 /// 超低占用后台监听模式：纯 Windows 内核事件 WaitForMultipleObjects（0% 空闲 CPU，<3MB 内存）。
 fn run_watch_daemon(root: &Path, app_exe: &Path) {
     let mutex_name = to_wide("Global\\Folico_WatchDaemon_Mutex_v1");
@@ -135,7 +183,7 @@ fn run_watch_daemon(root: &Path, app_exe: &Path) {
         return;
     }
 
-    let watch_json = root.join("data").join("peek-watches.json");
+    let watch_json = resolve_active_watch_json(root);
     let folders = parse_watched_folders(&watch_json);
     if folders.is_empty() {
         unsafe { CloseHandle(mutex); }

@@ -52,13 +52,14 @@ public partial class App : Application
         try
         {
             var root = LocalStoreService.ResolveInstallRoot();
-            var store = new LocalStoreService(Path.Combine(root, "data"));
+            var storage = new StoragePathService(root);
+            var store = new LocalStoreService(storage.DataDir);
             var watchList = store.LoadPeekWatches();
             var rec = watchList.FirstOrDefault(w => string.Equals(w.FolderPath, folderPath, StringComparison.OrdinalIgnoreCase));
             if (rec is null || !Directory.Exists(folderPath)) return;
 
-            var exclusions = new ExclusionLibrary(Path.Combine(root, "data"));
-            var writer = new FolderIconWriter(Path.Combine(root, "data", "icons", "Converted"));
+            var exclusions = new ExclusionLibrary(storage.DataDir);
+            var writer = new FolderIconWriter(Path.Combine(storage.IconsDir, "Converted"));
             var scanner = new IconScanner();
             var thumbs = scanner.HarvestInnerThumbnails(folderPath, exclusions, writer, maxCount: 4);
             var ico = FolderStyleComposer.ComposeIco(rec.Style, thumbs);

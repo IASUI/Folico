@@ -556,6 +556,28 @@
                         <StackPanel Spacing="8">
                             <TextBlock Text="系统维护与更新" Style="{ThemeResource BodyStrongTextBlockStyle}" Opacity="0.88" />
 
+                            <!-- 数据与缓存存储目录（双模式 + 可自定义迁移） -->
+                            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="16,13">
+                                <Grid ColumnSpacing="14">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Width="36" Height="36" CornerRadius="8" Background="#243B82F6">
+                                        <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE8B7;" FontSize="16" Foreground="#60A5FA" />
+                                    </Border>
+                                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="数据与缓存存储目录" FontSize="14" FontWeight="SemiBold" />
+                                        <TextBlock x:Name="StoragePathSummaryText" Text="正在读取存储路径..." FontSize="12" Opacity="0.68" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                        <Button Content="更改目录并迁移" Click="ChangeStorageDir_Click" />
+                                        <Button x:Name="ResetStorageDirBtn" Content="恢复默认" Click="ResetStorageDir_Click" />
+                                        <Button Content="打开" Click="OpenStorageDir_Click" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+
                             <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="16,13">
                                 <Grid ColumnSpacing="14">

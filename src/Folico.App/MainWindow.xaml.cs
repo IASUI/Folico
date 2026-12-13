@@ -45,14 +45,15 @@ public sealed partial class MainWindow : Window
     );
 
     private readonly string _installRoot;
-    private readonly string _dataDir;
-    private readonly string _iconsDir;
-    private readonly string _cacheDir;
-    private readonly LocalStoreService _store;
-    private readonly ExclusionLibrary _exclusions;
-    private readonly FolderIconWriter _writer;
+    private readonly StoragePathService _storage;
+    private string _dataDir;
+    private string _iconsDir;
+    private string _cacheDir;
+    private LocalStoreService _store;
+    private ExclusionLibrary _exclusions;
+    private FolderIconWriter _writer;
     private readonly IconScanner _scanner = new();
-    private readonly ConvertedIconLibrary _library;
+    private ConvertedIconLibrary _library;
 
     private FolicoSettings _settings = new();
     private List<PeekWatchRecord> _peekWatches = [];
@@ -114,22 +115,10 @@ public sealed partial class MainWindow : Window
         this.InitializeComponent();
 
         _installRoot = LocalStoreService.ResolveInstallRoot();
-        _dataDir = Path.Combine(_installRoot, "data");
-        _iconsDir = Path.Combine(_dataDir, "icons");
-        _cacheDir = Path.Combine(_installRoot, "cache");
-
-        // 自动兼容旧版根目录 .\icons\Converted -> 规范目录 .\data\icons\Converted
-        var legacyIcons = Path.Combine(_installRoot, "icons", "Converted");
-        var targetIcons = Path.Combine(_iconsDir, "Converted");
-        if (Directory.Exists(legacyIcons) && !Directory.Exists(targetIcons))
-        {
-            try
-            {
-                Directory.CreateDirectory(_iconsDir);
-                Directory.Move(legacyIcons, targetIcons);
-            }
-            catch { }
-        }
+        _storage = new StoragePathService(_installRoot);
+        _dataDir = _storage.DataDir;
+        _iconsDir = _storage.IconsDir;
+        _cacheDir = _storage.CacheDir;
 
         _store = new LocalStoreService(_dataDir);
         _exclusions = new ExclusionLibrary(_dataDir);
@@ -269,6 +258,14 @@ public sealed partial class MainWindow : Window
         BackgroundWatchToggle.IsOn = _settings.EnableBackgroundWatch;
         StrictnessSlider.Value = Math.Round(_exclusions.Strictness * 100);
         UpdateStrictnessLabel();
+        RefreshStoragePathUi();
+    }
+
+    private void RefreshStoragePathUi()
+    {
+        if (StoragePathSummaryText is null || ResetStorageDirBtn is null) return;
+        StoragePathSummaryText.Text = _storage.GetDisplaySummary();
+        ResetStorageDirBtn.IsEnabled = !string.IsNullOrWhiteSpace(_storage.CustomDataRoot);
     }
 
     private void ApplyAppearanceFromSettings()
@@ -1383,6 +1380,88 @@ public sealed partial class MainWindow : Window
         _settings.UpdateChannel = UpdateChannelBox.SelectedIndex == 1 ? "Beta" : "Stable";
         _store.SaveSettings(_settings);
         UpdateStatusText.Text = $"已切换至「{_settings.UpdateChannel}」更新通道，点击「检查软件更新」即可检测。";
+    }
+
+    private void OpenStorageDir_Click(object sender, RoutedEventArgs e) => OpenInExplorer(_dataDir);
+
+    private async void ChangeStorageDir_Click(object sender, RoutedEventArgs e)
+    {
+        var picker = new FolderPicker();
+        picker.FileTypeFilter.Add("*");
+        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+        var folder = await picker.PickSingleFolderAsync();
+        if (folder is null) return;
+        await PromptAndMigrateStorageAsync(folder.Path, isReset: false);
+    }
+
+    private async void ResetStorageDir_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_storage.CustomDataRoot)) return;
+        await PromptAndMigrateStorageAsync(null, isReset: true);
+    }
+
+    private async Task PromptAndMigrateStorageAsync(string? newCustomRoot, bool isReset)
+    {
+        var (targetData, targetCache) = _storage.ComputePaths(newCustomRoot);
+
+        var preserveTargetCheck = new CheckBox
+        {
+            Content = "迁入保留：目标目录已有配置/缓存时直接保留（仅补齐缺失文件）",
+            IsChecked = true
+        };
+        var keepSourceCheck = new CheckBox
+        {
+            Content = "保留原目录中的旧文件（仅复制，不删除原目录文件）",
+            IsChecked = true
+        };
+
+        var panel = new StackPanel { Spacing = 10 };
+        panel.Children.Add(new TextBlock
+        {
+            Text = isReset
+                ? $"将恢复默认存储路径：\n• 配置与图标库：{targetData}\n• 缓存目录：{targetCache}"
+                : $"将把 Folico 的配置、排除库、图标收藏库与缓存切换至：\n• 配置与图标库：{targetData}\n• 缓存目录：{targetCache}",
+            TextWrapping = TextWrapping.Wrap,
+            FontSize = 13
+        });
+        panel.Children.Add(preserveTargetCheck);
+        panel.Children.Add(keepSourceCheck);
+
+        var dialog = new ContentDialog
+        {
+            Title = isReset ? "恢复默认存储目录并迁移" : "更改数据与缓存存储目录",
+            Content = panel,
+            PrimaryButtonText = "确认迁移（免重启生效）",
+            CloseButtonText = "取消",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = this.Content.XamlRoot
+        };
+
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+
+        bool preserveTarget = preserveTargetCheck.IsChecked == true;
+        bool keepSource = keepSourceCheck.IsChecked == true;
+
+        int migrated = await Task.Run(() => _storage.SwitchAndMigrate(newCustomRoot, preserveTarget, keepSource));
+
+        // 免重启热切换全部存储与引擎实例
+        _dataDir = _storage.DataDir;
+        _iconsDir = _storage.IconsDir;
+        _cacheDir = _storage.CacheDir;
+        _store = new LocalStoreService(_dataDir);
+        _exclusions = new ExclusionLibrary(_dataDir);
+        _library = new ConvertedIconLibrary(_iconsDir);
+        _writer = new FolderIconWriter(_library.LibraryDirectory);
+
+        _settings = _store.LoadSettings();
+        _peekWatches = _store.LoadPeekWatches();
+        RefreshStoragePathUi();
+        RenderIconLibrary();
+        RenderExclusionLibrary();
+
+        var keepHint = keepSource ? "（已保留原目录旧文件）" : "（已清理原目录旧文件）";
+        UpdateStatusText.Text = $"存储目录已切换至 {_dataDir}，自动迁移 {migrated} 个文件{keepHint}，已免重启立即生效！";
+        SetStatus("success", UpdateStatusText.Text);
     }
 
     private async void RebuildCache_Click(object sender, RoutedEventArgs e)
