@@ -69,6 +69,7 @@ public sealed partial class MainWindow : Window
     private int _styleBadgeIdx = 1;
     private bool _previewLightBg;
     private string? _customFramePath;
+    private string? _customBadgePath;
     private List<HarvestedThumb> _styleThumbs = [];
     private bool _isInitializing = true;
 
@@ -1025,7 +1026,7 @@ public sealed partial class MainWindow : Window
         var color = ColorPairs[Math.Clamp(_styleColorIdx, 0, ColorPairs.Length - 1)];
         var badge = BadgeDefs[Math.Clamp(_styleBadgeIdx, 0, BadgeDefs.Length - 1)].Key;
         var layout = _styleIsCategoryMode ? FolderPeekLayout.CategoryOnly : _styleLayout;
-        return new FolderStyleConfig(_styleShell, layout, color.Primary, color.Secondary, badge, _customFramePath);
+        return new FolderStyleConfig(_styleShell, layout, color.Primary, color.Secondary, badge, _customFramePath, _customBadgePath);
     }
 
     private void UpdateStylePreview()
@@ -1082,6 +1083,36 @@ public sealed partial class MainWindow : Window
         StyleThumbCountText.Text = $"已就绪 {_styleThumbs.Count} 张素材（含 1:1 截图）";
         RenderThumbSlots();
         BuildPeekLayoutCards();
+        UpdateStylePreview();
+    }
+
+    private async void PickCustomBadge_Click(object sender, RoutedEventArgs e)
+    {
+        var file = await PickImageOrIcoFileAsync();
+        if (file is null) return;
+        _customBadgePath = file.Path;
+        CustomBadgeLabel.Text = file.Name;
+        UpdateStylePreview();
+    }
+
+    private async void SnipCustomBadge_Click(object sender, RoutedEventArgs e)
+    {
+        var ico = await RunSquareSnipWithWindowHideAsync();
+        if (ico is null) return;
+        var png = IcoCodec.ExtractBestPng(ico);
+        var badgeDir = Path.Combine(_dataDir, "badges");
+        Directory.CreateDirectory(badgeDir);
+        var path = Path.Combine(badgeDir, $"badge-{DateTime.Now:yyyyMMddHHmmss}.png");
+        File.WriteAllBytes(path, png);
+        _customBadgePath = path;
+        CustomBadgeLabel.Text = Path.GetFileName(path);
+        UpdateStylePreview();
+    }
+
+    private void ClearCustomBadge_Click(object sender, RoutedEventArgs e)
+    {
+        _customBadgePath = null;
+        CustomBadgeLabel.Text = "未选用自定义角标";
         UpdateStylePreview();
     }
 

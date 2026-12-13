@@ -27,7 +27,8 @@ public sealed record FolderStyleConfig(
     string PrimaryColorHex = "#38BDF8",
     string SecondaryColorHex = "#1D4ED8",
     string BadgeKey = "none",
-    string? CustomFramePngPath = null
+    string? CustomFramePngPath = null,
+    string? CustomBadgeImagePath = null
 );
 
 public sealed record FolderCategoryPreset(
@@ -111,12 +112,13 @@ public static class FolderStyleComposer
             DrawFluentBackPlate(g, style.ShellStyle, primary, secondary);
 
             // 2. 内容层
+            bool hasCustomBadge = !string.IsNullOrWhiteSpace(style.CustomBadgeImagePath) && File.Exists(style.CustomBadgeImagePath);
             if (style.Layout == FolderPeekLayout.CategoryOnly || loadedThumbs.Count == 0)
             {
                 DrawFluentFrontCover(g, style.ShellStyle, primary, secondary, topY: 74, height: 158);
-                if (!string.Equals(style.BadgeKey, "none", StringComparison.OrdinalIgnoreCase))
+                if (hasCustomBadge || !string.Equals(style.BadgeKey, "none", StringComparison.OrdinalIgnoreCase))
                 {
-                    DrawCenterEmblemMedallion(g, style.BadgeKey, primary, secondary);
+                    DrawCenterEmblemMedallion(g, style.BadgeKey, style.CustomBadgeImagePath, primary, secondary);
                 }
             }
             else
@@ -137,9 +139,9 @@ public static class FolderStyleComposer
                         break;
                 }
 
-                if (!string.Equals(style.BadgeKey, "none", StringComparison.OrdinalIgnoreCase))
+                if (hasCustomBadge || !string.Equals(style.BadgeKey, "none", StringComparison.OrdinalIgnoreCase))
                 {
-                    DrawCornerBadge(g, style.BadgeKey, primary);
+                    DrawCornerBadge(g, style.BadgeKey, style.CustomBadgeImagePath, primary);
                 }
             }
 
@@ -226,9 +228,9 @@ public static class FolderStyleComposer
         }
     }
 
-    private static void DrawCenterEmblemMedallion(Graphics g, string badgeKey, Color primary, Color secondary)
+    private static void DrawCenterEmblemMedallion(Graphics g, string badgeKey, string? customBadgePath, Color primary, Color secondary)
     {
-        // 半透明磨砂圆角底座 + 发光矢量徽标（比干瘪白框高级得多）
+        // 半透明磨砂圆角底座 + 发光矢量徽标或自定义图片徽章
         var medRect = new RectangleF(84, 108, 88, 88);
         using (var shadow = RoundedRect(new RectangleF(medRect.X, medRect.Y + 4, medRect.Width, medRect.Height), 24))
         using (var sb = new SolidBrush(Color.FromArgb(55, 0, 0, 0)))
@@ -242,7 +244,10 @@ public static class FolderStyleComposer
             g.DrawPath(border, path);
         }
 
-        DrawBadgeGlyph(g, badgeKey, new RectangleF(98, 122, 60, 60), isCorner: false);
+        if (!TryDrawCustomBadgeImage(g, customBadgePath, new RectangleF(94, 118, 68, 68), radius: 16))
+        {
+            DrawBadgeGlyph(g, badgeKey, new RectangleF(98, 122, 60, 60), isCorner: false);
+        }
     }
 
     private static void DrawGrid4Peek(Graphics g, FolderShellStyle shell, Color primary, Color secondary, List<Bitmap> thumbs)
@@ -369,7 +374,7 @@ public static class FolderStyleComposer
         g.Restore(state);
     }
 
-    private static void DrawCornerBadge(Graphics g, string badgeKey, Color accent)
+    private static void DrawCornerBadge(Graphics g, string badgeKey, string? customBadgePath, Color accent)
     {
         var rect = new RectangleF(176, 174, 66, 66);
         using (var sp = RoundedRect(new RectangleF(rect.X, rect.Y + 4, rect.Width, rect.Height), 18))
@@ -383,7 +388,36 @@ public static class FolderStyleComposer
             g.FillPath(bg, path);
             g.DrawPath(border, path);
         }
-        DrawBadgeGlyph(g, badgeKey, new RectangleF(186, 184, 46, 46), isCorner: true);
+        if (!TryDrawCustomBadgeImage(g, customBadgePath, new RectangleF(183, 181, 52, 52), radius: 12))
+        {
+            DrawBadgeGlyph(g, badgeKey, new RectangleF(186, 184, 46, 46), isCorner: true);
+        }
+    }
+
+    private static bool TryDrawCustomBadgeImage(Graphics g, string? path, RectangleF box, float radius)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return false;
+        try
+        {
+            byte[] pngBytes = Path.GetExtension(path).Equals(".ico", StringComparison.OrdinalIgnoreCase)
+                ? IcoCodec.ExtractBestPng(File.ReadAllBytes(path))
+                : File.ReadAllBytes(path);
+            using var ms = new MemoryStream(pngBytes);
+            using var img = new Bitmap(ms);
+            using var clip = RoundedRect(box, radius);
+            var st = g.Save();
+            g.SetClip(clip);
+            double scale = Math.Min(box.Width / img.Width, box.Height / img.Height);
+            float w = (float)(img.Width * scale);
+            float h = (float)(img.Height * scale);
+            g.DrawImage(img, box.X + (box.Width - w) / 2f, box.Y + (box.Height - h) / 2f, w, h);
+            g.Restore(st);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private static void DrawBadgeGlyph(Graphics g, string badgeKey, RectangleF box, bool isCorner)
