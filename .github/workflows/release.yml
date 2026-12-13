@@ -1,0 +1,132 @@
+name: Build and Release Folico
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Cache NuGet
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Resolve Version
+        id: ver
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF -like "refs/tags/v*") {
+            $tag = $env:GITHUB_REF -replace '^refs/tags/', ''
+            $ver = $tag -replace '^v', ''
+            $isPre = ($ver -match '-').ToString().ToLower()
+          } else {
+            $tag = "v1.0.0-dev"
+            $ver = "1.0.0-dev"
+            $isPre = "true"
+          }
+          $coreVer = ($ver -split '-')[0]
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "core_version=$coreVer" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "is_prerelease=$isPre" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Run Engine Unit Tests
+        run: dotnet test src/Folico.Engine.Tests/Folico.Engine.Tests.csproj -c Release
+
+      - name: Build Rust Zero-Dependency Launcher
+        run: cargo build --release --workspace
+
+      - name: Publish Portable App (Framework-Dependent)
+        run: >
+          dotnet publish src/Folico.App/Folico.App.csproj
+          -c Release -r win-x64 --self-contained false
+          -p:Platform=x64
+          -p:Version=${{ steps.ver.outputs.version }}
+          -p:AssemblyVersion=${{ steps.ver.outputs.core_version }}.0
+          -p:FileVersion=${{ steps.ver.outputs.core_version }}.0
+          -o dist/portable/app
+
+      - name: Publish Standalone App (Self-Contained)
+        run: >
+          dotnet publish src/Folico.App/Folico.App.csproj
+          -c Release -r win-x64 --self-contained true
+          -p:Platform=x64
+          -p:WindowsAppSDKSelfContained=true
+          -p:Version=${{ steps.ver.outputs.version }}
+          -p:AssemblyVersion=${{ steps.ver.outputs.core_version }}.0
+          -p:FileVersion=${{ steps.ver.outputs.core_version }}.0
+          -o dist/standalone/app
+
+      - name: Assemble Packages & Build Inno Setup
+        shell: pwsh
+        run: |
+          Copy-Item target/release/Folico.exe dist/portable/Folico.exe -Force
+          Copy-Item target/release/Folico.exe dist/standalone/Folico.exe -Force
+          7z a -tzip -mx=7 -mmt=on dist/Folico-Portable-win-x64.zip ./dist/portable/*
+          7z a -tzip -mx=7 -mmt=on dist/Folico-Standalone-win-x64.zip ./dist/standalone/*
+          iscc /DMyAppVersion=${{ steps.ver.outputs.core_version }} installer/Folico.iss
+
+      - name: Attest Build Provenance
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist/Folico-Setup-win-x64.exe
+            dist/Folico-Portable-win-x64.zip
+            dist/Folico-Standalone-win-x64.zip
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: "Folico · 匣徽 ${{ steps.ver.outputs.tag }}"
+          prerelease: ${{ steps.ver.outputs.is_prerelease == 'true' }}
+          generate_release_notes: true
+          files: |
+            dist/Folico-Setup-win-x64.exe
+            dist/Folico-Portable-win-x64.zip
+            dist/Folico-Standalone-win-x64.zip
+
+      - name: Cleanup Superseded Pre-releases on Stable Tag
+        if: startsWith(github.ref, 'refs/tags/v') && steps.ver.outputs.is_prerelease == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $base = "v${{ steps.ver.outputs.core_version }}-"
+          $rels = gh release list --limit 30 --json tagName,isPrerelease | ConvertFrom-Json
+          foreach ($r in $rels) {
+            if ($r.isPrerelease -and $r.tagName.StartsWith($base)) {
+              gh release delete $r.tagName --yes --cleanup-tag
+            }
+          }

@@ -1,0 +1,177 @@
+using System.Diagnostics;
+using System.Net.Http;
+using System.Text;
+using System.Text.Json;
+
+namespace Folico.App;
+
+/// <summary>
+/// 双通道（Stable / Beta）安全自更新服务：
+/// - 尊重 Windows 系统代理，自动识别 Portable / Standalone 安装形态；
+/// - 更新脚本显式使用独立临时工作目录，杜绝占用锁死 app\，启动时自动清理残留。
+/// </summary>
+public static class SelfUpdateService
+{
+    public const string RepoOwner = "IASUI";
+    public const string RepoName = "Folico";
+
+    private static readonly HttpClient Http = new(new HttpClientHandler
+    {
+        UseProxy = true,
+        AllowAutoRedirect = true
+    })
+    {
+        Timeout = TimeSpan.FromSeconds(25)
+    };
+
+    static SelfUpdateService()
+    {
+        Http.DefaultRequestHeaders.UserAgent.ParseAdd("Folico-Updater/1.0");
+    }
+
+    public static void CleanupResidualUpdateTemp(string cacheDir)
+    {
+        try
+        {
+            if (!Directory.Exists(cacheDir)) return;
+            foreach (var d in Directory.EnumerateDirectories(cacheDir, "update_*"))
+            {
+                try { Directory.Delete(d, true); } catch { }
+            }
+        }
+        catch { }
+    }
+
+    public static async Task<AppUpdateInfo> CheckUpdateAsync(string currentVersion, string channel, string installRoot)
+    {
+        bool allowBeta = string.Equals(channel, "Beta", StringComparison.OrdinalIgnoreCase);
+        bool isStandalone = File.Exists(Path.Combine(installRoot, "app", "coreclr.dll"));
+        string preferredAsset = isStandalone ? "Folico-Standalone-win-x64.zip" : "Folico-Portable-win-x64.zip";
+
+        var url = $"https://api.github.com/repos/{RepoOwner}/{RepoName}/releases?per_page=10";
+        using var resp = await Http.GetAsync(url);
+        resp.EnsureSuccessStatusCode();
+        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+
+        foreach (var rel in doc.RootElement.EnumerateArray())
+        {
+            if (rel.TryGetProperty("draft", out var draft) && draft.GetBoolean()) continue;
+            bool isPre = rel.TryGetProperty("prerelease", out var pre) && pre.GetBoolean();
+            if (isPre && !allowBeta) continue;
+
+            string tag = rel.GetProperty("tag_name").GetString() ?? "";
+            string htmlUrl = rel.GetProperty("html_url").GetString() ?? $"https://github.com/{RepoOwner}/{RepoName}/releases";
+            string ver = tag.TrimStart('v', 'V');
+            string downloadUrl = "";
+            string assetName = preferredAsset;
+
+            if (rel.TryGetProperty("assets", out var assets))
+            {
+                foreach (var a in assets.EnumerateArray())
+                {
+                    var name = a.GetProperty("name").GetString() ?? "";
+                    if (name.Equals(preferredAsset, StringComparison.OrdinalIgnoreCase))
+                    {
+                        downloadUrl = a.GetProperty("browser_download_url").GetString() ?? "";
+                        assetName = name;
+                        break;
+                    }
+                }
+            }
+
+            bool newer = CompareSemVer(ver, currentVersion) > 0;
+            return new AppUpdateInfo(newer, ver, htmlUrl, downloadUrl, assetName, isPre);
+        }
+
+        return new AppUpdateInfo(false, currentVersion, $"https://github.com/{RepoOwner}/{RepoName}/releases", "", preferredAsset, false);
+    }
+
+    public static async Task<string> DownloadAssetAsync(string url, string destPath, IProgress<double>? progress = null, CancellationToken ct = default)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(destPath)!);
+        using var resp = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
+        resp.EnsureSuccessStatusCode();
+
+        long? total = resp.Content.Headers.ContentLength;
+        await using var input = await resp.Content.ReadAsStreamAsync(ct);
+        await using var output = File.Create(destPath);
+        var buf = new byte[81920];
+        long readTotal = 0;
+        int n;
+        while ((n = await input.ReadAsync(buf, ct)) > 0)
+        {
+            await output.WriteAsync(buf.AsMemory(0, n), ct);
+            readTotal += n;
+            if (total is > 0) progress?.Report(Math.Clamp(readTotal * 100.0 / total.Value, 0, 100));
+        }
+        return destPath;
+    }
+
+    public static void LaunchSelfUpdateScript(string installRoot, string cacheDir, string updateTempRoot, string zipPath)
+    {
+        var scriptPath = Path.Combine(updateTempRoot, "apply-update.ps1");
+        var logPath = Path.Combine(cacheDir, "update.log");
+        var pid = Environment.ProcessId;
+
+        var ps = new StringBuilder();
+        ps.AppendLine("$ErrorActionPreference = 'Stop'");
+        ps.AppendLine($"$tempRoot = '{updateTempRoot.Replace("'", "''")}'");
+        ps.AppendLine($"$installRoot = '{installRoot.Replace("'", "''")}'");
+        ps.AppendLine($"$zipPath = '{zipPath.Replace("'", "''")}'");
+        ps.AppendLine($"$logPath = '{logPath.Replace("'", "''")}'");
+        ps.AppendLine("Set-Location -LiteralPath $tempRoot");
+        ps.AppendLine($"try {{ Wait-Process -Id {pid} -Timeout 12 -ErrorAction SilentlyContinue }} catch {{}}");
+        ps.AppendLine("Start-Sleep -Milliseconds 600");
+        ps.AppendLine("try {");
+        ps.AppendLine("  $stage = Join-Path $tempRoot 'stage'");
+        ps.AppendLine("  Expand-Archive -LiteralPath $zipPath -DestinationPath $stage -Force");
+        ps.AppendLine("  $srcRoot = $stage");
+        ps.AppendLine("  if (-not (Test-Path (Join-Path $srcRoot 'Folico.exe'))) {");
+        ps.AppendLine("    $sub = Get-ChildItem -LiteralPath $stage -Directory | Select-Object -First 1");
+        ps.AppendLine("    if ($sub) { $srcRoot = $sub.FullName }");
+        ps.AppendLine("  }");
+        ps.AppendLine("  $dstApp = Join-Path $installRoot 'app'");
+        ps.AppendLine("  if (Test-Path $dstApp) { Remove-Item -LiteralPath $dstApp -Recurse -Force -ErrorAction SilentlyContinue }");
+        ps.AppendLine("  Copy-Item -Path (Join-Path $srcRoot 'app') -Destination $installRoot -Recurse -Force");
+        ps.AppendLine("  if (Test-Path (Join-Path $srcRoot 'Folico.exe')) { Copy-Item -LiteralPath (Join-Path $srcRoot 'Folico.exe') -Destination (Join-Path $installRoot 'Folico.exe') -Force }");
+        ps.AppendLine("  Start-Process -FilePath (Join-Path $installRoot 'Folico.exe') -WorkingDirectory $installRoot");
+        ps.AppendLine("} catch { $_ | Out-File -FilePath $logPath -Encoding UTF8 }");
+
+        File.WriteAllText(scriptPath, ps.ToString(), new UTF8Encoding(false));
+
+        Process.Start(new ProcessStartInfo
+        {
+            FileName = "powershell.exe",
+            Arguments = $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{scriptPath}\"",
+            WorkingDirectory = updateTempRoot,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        });
+    }
+
+    public static int CompareSemVer(string a, string b)
+    {
+        static (int[] Core, string Pre) Parse(string v)
+        {
+            var clean = v.Trim().TrimStart('v', 'V').Split('+')[0];
+            var dash = clean.IndexOf('-');
+            var coreStr = dash >= 0 ? clean[..dash] : clean;
+            var pre = dash >= 0 ? clean[(dash + 1)..] : "";
+            var parts = coreStr.Split('.').Select(p => int.TryParse(p, out var n) ? n : 0).ToArray();
+            return (parts, pre);
+        }
+
+        var pa = Parse(a);
+        var pb = Parse(b);
+        int len = Math.Max(pa.Core.Length, pb.Core.Length);
+        for (int i = 0; i < len; i++)
+        {
+            int va = i < pa.Core.Length ? pa.Core[i] : 0;
+            int vb = i < pb.Core.Length ? pb.Core[i] : 0;
+            if (va != vb) return va.CompareTo(vb);
+        }
+        if (string.IsNullOrEmpty(pa.Pre) && !string.IsNullOrEmpty(pb.Pre)) return 1;
+        if (!string.IsNullOrEmpty(pa.Pre) && string.IsNullOrEmpty(pb.Pre)) return -1;
+        return string.Compare(pa.Pre, pb.Pre, StringComparison.OrdinalIgnoreCase);
+    }
+}

@@ -1,0 +1,12 @@
+bin/
+obj/
+target/
+dist/
+*.user
+*.suo
+*.log
+.vs/
+.idea/
+data/
+cache/
+icons/

@@ -1,0 +1,18 @@
+name: Bug Report
+description: 反馈问题或异常行为
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 问题描述
+      description: 请清晰描述遇到的问题及复现步骤（请勿包含个人隐私路径）
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Folico 版本与 Windows 版本
+      placeholder: 例如 Folico v1.0.0 / Windows 11 24H2
+    validations:
+      required: true
