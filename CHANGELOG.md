@@ -2,6 +2,11 @@
 
 本项目遵循 [Semantic Versioning](https://semver.org/) 语义化版本规范。
 
+## [v1.0.0-beta.4] - 2026-12-14
+
+### 🐛 修复
+- **彻底修复检查更新 `403 rate limit exceeded`**：弃用受限的 `api.github.com`，改为零限流的 GitHub 网页重定向（Stable：`releases/latest`）与 Atom 订阅源（Beta：`releases.atom`），在共享代理出口 IP 下也能 100% 稳定检测与自动更新。
+
 ## [v1.0.0-beta.3] - 2026-12-14
 
 ### ✨ 新增功能

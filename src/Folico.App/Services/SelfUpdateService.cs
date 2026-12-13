@@ -1,12 +1,15 @@
 using System.Diagnostics;
 using System.Net.Http;
 using System.Text;
-using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
 
 namespace Folico.App;
 
 /// <summary>
-/// 双通道（Stable / Beta）安全自更新服务：
+/// 双通道（Stable / Beta）零 GitHub API 限流安全自更新服务：
+/// - Stable 通道走 github.com/.../releases/latest 302 重定向；
+/// - Beta 通道走 github.com/.../releases.atom 订阅源（绝不触碰 api.github.com 60次/小时限流）；
 /// - 尊重 Windows 系统代理，自动识别 Portable / Standalone 安装形态；
 /// - 更新脚本显式使用独立临时工作目录，杜绝占用锁死 app\，启动时自动清理残留。
 /// </summary>
@@ -26,7 +29,7 @@ public static class SelfUpdateService
 
     static SelfUpdateService()
     {
-        Http.DefaultRequestHeaders.UserAgent.ParseAdd("Folico-Updater/1.0");
+        Http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Folico/1.0");
     }
 
     public static void CleanupResidualUpdateTemp(string cacheDir)
@@ -48,42 +51,58 @@ public static class SelfUpdateService
         bool isStandalone = File.Exists(Path.Combine(installRoot, "app", "coreclr.dll"));
         string preferredAsset = isStandalone ? "Folico-Standalone-win-x64.zip" : "Folico-Portable-win-x64.zip";
 
-        var url = $"https://api.github.com/repos/{RepoOwner}/{RepoName}/releases?per_page=10";
-        using var resp = await Http.GetAsync(url);
-        resp.EnsureSuccessStatusCode();
-        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+        string? bestTag = allowBeta
+            ? await ResolveLatestTagFromAtomAsync(includePrerelease: true)
+            : await ResolveLatestStableTagAsync();
 
-        foreach (var rel in doc.RootElement.EnumerateArray())
+        if (string.IsNullOrWhiteSpace(bestTag))
         {
-            if (rel.TryGetProperty("draft", out var draft) && draft.GetBoolean()) continue;
-            bool isPre = rel.TryGetProperty("prerelease", out var pre) && pre.GetBoolean();
-            if (isPre && !allowBeta) continue;
-
-            string tag = rel.GetProperty("tag_name").GetString() ?? "";
-            string htmlUrl = rel.GetProperty("html_url").GetString() ?? $"https://github.com/{RepoOwner}/{RepoName}/releases";
-            string ver = tag.TrimStart('v', 'V');
-            string downloadUrl = "";
-            string assetName = preferredAsset;
-
-            if (rel.TryGetProperty("assets", out var assets))
-            {
-                foreach (var a in assets.EnumerateArray())
-                {
-                    var name = a.GetProperty("name").GetString() ?? "";
-                    if (name.Equals(preferredAsset, StringComparison.OrdinalIgnoreCase))
-                    {
-                        downloadUrl = a.GetProperty("browser_download_url").GetString() ?? "";
-                        assetName = name;
-                        break;
-                    }
-                }
-            }
-
-            bool newer = CompareSemVer(ver, currentVersion) > 0;
-            return new AppUpdateInfo(newer, ver, htmlUrl, downloadUrl, assetName, isPre);
+            return new AppUpdateInfo(false, currentVersion, $"https://github.com/{RepoOwner}/{RepoName}/releases", "", preferredAsset, false);
         }
 
-        return new AppUpdateInfo(false, currentVersion, $"https://github.com/{RepoOwner}/{RepoName}/releases", "", preferredAsset, false);
+        string ver = bestTag.TrimStart('v', 'V');
+        bool isPre = ver.Contains('-');
+        bool newer = CompareSemVer(ver, currentVersion) > 0;
+        string releaseUrl = $"https://github.com/{RepoOwner}/{RepoName}/releases/tag/{bestTag}";
+        string downloadUrl = $"https://github.com/{RepoOwner}/{RepoName}/releases/download/{bestTag}/{preferredAsset}";
+
+        return new AppUpdateInfo(newer, ver, releaseUrl, downloadUrl, preferredAsset, isPre);
+    }
+
+    private static async Task<string?> ResolveLatestStableTagAsync()
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Get, $"https://github.com/{RepoOwner}/{RepoName}/releases/latest");
+        using var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead);
+        var finalUri = resp.RequestMessage?.RequestUri?.ToString() ?? "";
+        var m = Regex.Match(finalUri, @"/releases/tag/([^/?#]+)$", RegexOptions.IgnoreCase);
+        if (m.Success) return Uri.UnescapeDataString(m.Groups[1].Value);
+        return await ResolveLatestTagFromAtomAsync(includePrerelease: false);
+    }
+
+    private static async Task<string?> ResolveLatestTagFromAtomAsync(bool includePrerelease)
+    {
+        var xml = await Http.GetStringAsync($"https://github.com/{RepoOwner}/{RepoName}/releases.atom");
+        var doc = XDocument.Parse(xml);
+        XNamespace atom = "http://www.w3.org/2005/Atom";
+
+        string? bestTag = null;
+        foreach (var entry in doc.Descendants(atom + "entry"))
+        {
+            var href = entry.Element(atom + "link")?.Attribute("href")?.Value ?? "";
+            var m = Regex.Match(href, @"/releases/tag/([^/?#]+)$", RegexOptions.IgnoreCase);
+            if (!m.Success) continue;
+
+            var tag = Uri.UnescapeDataString(m.Groups[1].Value);
+            var ver = tag.TrimStart('v', 'V');
+            bool isPre = ver.Contains('-');
+            if (isPre && !includePrerelease) continue;
+
+            if (bestTag is null || CompareSemVer(ver, bestTag.TrimStart('v', 'V')) > 0)
+            {
+                bestTag = tag;
+            }
+        }
+        return bestTag;
     }
 
     public static async Task<string> DownloadAssetAsync(string url, string destPath, IProgress<double>? progress = null, CancellationToken ct = default)
