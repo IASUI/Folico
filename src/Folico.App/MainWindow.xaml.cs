@@ -781,11 +781,11 @@ public sealed partial class MainWindow : Window
     {
         InspCollectText.Text = "收藏";
         InspCollectIcon.Glyph = "\uE734";
-        InspCollectIcon.Foreground = null;
-        InspCollectText.Foreground = null;
+        InspCollectIcon.ClearValue(IconElement.ForegroundProperty);
+        InspCollectText.ClearValue(TextBlock.ForegroundProperty);
         InspExcludeText.Text = "排除";
-        InspExcludeIcon.Foreground = null;
-        InspExcludeText.Foreground = null;
+        InspExcludeIcon.ClearValue(IconElement.ForegroundProperty);
+        InspExcludeText.ClearValue(TextBlock.ForegroundProperty);
     }
 
     private async Task UpdateInspectorBottomButtonStatesAsync(FolderCardVm vm)
@@ -1254,13 +1254,14 @@ public sealed partial class MainWindow : Window
             info.Children.Add(new TextBlock { Text = cap.SourceLabel, FontSize = 13, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
             string sub = $"{cap.MaxPixelSize}px · {cap.OptimizedIcoBytes.Length / 1024} KB"
                          + (cap.IsExcluded ? $" · 已匹配排除「{cap.ExclusionName}」({cap.ExclusionSimilarity * 100:F0}%)" : "");
-            info.Children.Add(new TextBlock
+            var subTb = new TextBlock
             {
                 Text = sub,
                 FontSize = 11,
-                Opacity = cap.IsExcluded ? 0.9 : 0.65,
-                Foreground = cap.IsExcluded ? new SolidColorBrush(Color.FromArgb(255, 251, 191, 36)) : null
-            });
+                Opacity = cap.IsExcluded ? 0.9 : 0.65
+            };
+            if (cap.IsExcluded) subTb.Foreground = new SolidColorBrush(Color.FromArgb(255, 251, 191, 36));
+            info.Children.Add(subTb);
 
             var acts = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
             var applyBtn = new Button { Content = "应用", Style = (Style)Application.Current.Resources["AccentButtonStyle"], Padding = new Thickness(10, 4, 10, 4), FontSize = 12 };
@@ -2144,21 +2145,14 @@ public sealed partial class MainWindow : Window
                 HorizontalAlignment = HorizontalAlignment.Right,
                 VerticalAlignment = VerticalAlignment.Top
             };
-            ToolTipService.SetToolTip(exclBtn, _isRealCandidates ? "加入视觉排除库并自动补位（可撤销）" : "移出本次预览（可撤销）");
-            exclBtn.Click += async (_, args) =>
+            ToolTipService.SetToolTip(exclBtn, "仅从本次候选隐藏（不影响全局图标排除库，可撤销或重抓恢复）");
+            exclBtn.Click += (_, _) =>
             {
                 if (idxCap >= _candidateThumbs.Count) return;
                 var removed = _candidateThumbs[idxCap];
-                string? exclId = null;
-                if (_isRealCandidates)
-                {
-                    var entry = await Task.Run(() => _exclusions.AddFromPng(null, removed.PngBytes));
-                    exclId = entry.Id;
-                    RenderExclusionLibrary();
-                }
-                _lastExcludedThumb = (removed, idxCap, exclId);
+                _lastExcludedThumb = (removed, idxCap, null);
                 RemoveCandidateAt(idxCap);
-                StyleUndoExcludeText.Text = $"已排除「{removed.Label}」并自动顺位补齐（剩余 {_candidateThumbs.Count} 张可选）";
+                StyleUndoExcludeText.Text = $"已从本次候选隐藏「{removed.Label}」并自动补位（不影响全局图标排除库，剩余 {_candidateThumbs.Count} 张可选）";
                 StyleUndoExcludeBar.Visibility = Visibility.Visible;
             };
             root.Children.Add(exclBtn);
@@ -2219,15 +2213,10 @@ public sealed partial class MainWindow : Window
     private void UndoExcludeThumb_Click(object sender, RoutedEventArgs e)
     {
         if (_lastExcludedThumb is null) return;
-        var (thumb, origIdx, exclId) = _lastExcludedThumb.Value;
+        var (thumb, origIdx, _) = _lastExcludedThumb.Value;
         _lastExcludedThumb = null;
         StyleUndoExcludeBar.Visibility = Visibility.Collapsed;
 
-        if (!string.IsNullOrEmpty(exclId))
-        {
-            _exclusions.RemoveCustom(exclId);
-            RenderExclusionLibrary();
-        }
         int insertIdx = Math.Clamp(origIdx, 0, _candidateThumbs.Count);
         _candidateThumbs.Insert(insertIdx, thumb);
         _selectedThumbIndices = _selectedThumbIndices.Select(x => x >= insertIdx ? x + 1 : x).ToList();

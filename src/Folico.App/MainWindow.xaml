@@ -265,28 +265,28 @@
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
-                                        <Button x:Name="InspCollectBtn" Grid.Column="0" HorizontalAlignment="Stretch" Padding="4,7" IsEnabled="False" Click="InspCollect_Click" ToolTipService.ToolTip="收藏当前图标到图标库">
-                                            <StackPanel Spacing="3" HorizontalAlignment="Center">
-                                                <FontIcon x:Name="InspCollectIcon" FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE734;" FontSize="14" />
-                                                <TextBlock x:Name="InspCollectText" Text="收藏" FontSize="10" HorizontalAlignment="Center" />
+                                        <Button x:Name="InspCollectBtn" Grid.Column="0" HorizontalAlignment="Stretch" Padding="2,8" IsEnabled="False" Click="InspCollect_Click" ToolTipService.ToolTip="收藏当前图标到图标库">
+                                            <StackPanel Spacing="4" HorizontalAlignment="Center">
+                                                <FontIcon x:Name="InspCollectIcon" FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE734;" FontSize="15" />
+                                                <TextBlock x:Name="InspCollectText" Text="收藏" FontSize="11" HorizontalAlignment="Center" />
                                             </StackPanel>
                                         </Button>
-                                        <Button x:Name="InspExcludeBtn" Grid.Column="1" HorizontalAlignment="Stretch" Padding="4,7" IsEnabled="False" Click="InspExclude_Click" ToolTipService.ToolTip="加入智能视觉排除库">
-                                            <StackPanel Spacing="3" HorizontalAlignment="Center">
-                                                <FontIcon x:Name="InspExcludeIcon" FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE71C;" FontSize="14" />
-                                                <TextBlock x:Name="InspExcludeText" Text="排除" FontSize="10" HorizontalAlignment="Center" />
+                                        <Button x:Name="InspExcludeBtn" Grid.Column="1" HorizontalAlignment="Stretch" Padding="2,8" IsEnabled="False" Click="InspExclude_Click" ToolTipService.ToolTip="加入智能视觉排除库">
+                                            <StackPanel Spacing="4" HorizontalAlignment="Center">
+                                                <FontIcon x:Name="InspExcludeIcon" FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE71C;" FontSize="15" />
+                                                <TextBlock x:Name="InspExcludeText" Text="排除" FontSize="11" HorizontalAlignment="Center" />
                                             </StackPanel>
                                         </Button>
-                                        <Button x:Name="InspOpenDirBtn" Grid.Column="2" HorizontalAlignment="Stretch" Padding="4,7" IsEnabled="False" Click="InspOpenDir_Click" ToolTipService.ToolTip="在资源管理器中打开">
-                                            <StackPanel Spacing="3" HorizontalAlignment="Center">
-                                                <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE838;" FontSize="14" />
-                                                <TextBlock Text="打开" FontSize="10" HorizontalAlignment="Center" />
+                                        <Button x:Name="InspOpenDirBtn" Grid.Column="2" HorizontalAlignment="Stretch" Padding="2,8" IsEnabled="False" Click="InspOpenDir_Click" ToolTipService.ToolTip="在资源管理器中打开">
+                                            <StackPanel Spacing="4" HorizontalAlignment="Center">
+                                                <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE838;" FontSize="15" />
+                                                <TextBlock Text="打开" FontSize="11" HorizontalAlignment="Center" />
                                             </StackPanel>
                                         </Button>
-                                        <Button x:Name="InspRestoreBtn" Grid.Column="3" HorizontalAlignment="Stretch" Padding="4,7" IsEnabled="False" Click="InspRestore_Click" ToolTipService.ToolTip="恢复 Windows 默认文件夹图标">
-                                            <StackPanel Spacing="3" HorizontalAlignment="Center">
-                                                <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE777;" FontSize="14" Foreground="#F87171" />
-                                                <TextBlock Text="恢复" FontSize="10" Foreground="#F87171" HorizontalAlignment="Center" />
+                                        <Button x:Name="InspRestoreBtn" Grid.Column="3" HorizontalAlignment="Stretch" Padding="2,8" IsEnabled="False" Click="InspRestore_Click" ToolTipService.ToolTip="恢复 Windows 默认文件夹图标">
+                                            <StackPanel Spacing="4" HorizontalAlignment="Center">
+                                                <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE777;" FontSize="15" Foreground="#F87171" />
+                                                <TextBlock Text="恢复" FontSize="11" Foreground="#F87171" HorizontalAlignment="Center" />
                                             </StackPanel>
                                         </Button>
                                     </Grid>
@@ -504,7 +504,7 @@
                                             <Grid ColumnSpacing="8">
                                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                                                 <StackPanel VerticalAlignment="Center">
-                                                    <TextBlock Text="目录内部候选素材（点击勾选 1～4 张，点 ✕ 排除无用图）" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                                                    <TextBlock Text="目录内部候选素材（点击勾选 1～4 张，点 ✕ 仅从本次候选隐藏）" Style="{ThemeResource BodyStrongTextBlockStyle}" />
                                                     <TextBlock x:Name="StyleThumbCountText" Text="当前展示 8 张示例素材；绑定目标目录后自动扫描真实图片/视频/图标" FontSize="11" Opacity="0.65" />
                                                 </StackPanel>
                                                 <Button Grid.Column="1" Padding="10,4" FontSize="12" Content="↻ 重抓" Click="HarvestThumbs_Click" />
@@ -515,8 +515,8 @@
                                                     Background="#20F59E0B" BorderBrush="#40F59E0B" BorderThickness="1" CornerRadius="6" Padding="10,6">
                                                 <Grid ColumnSpacing="8">
                                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                                    <TextBlock x:Name="StyleUndoExcludeText" Text="已排除 1 张素材并自动补位" FontSize="11" VerticalAlignment="Center" />
-                                                    <Button Grid.Column="1" Content="撤销排除" Padding="8,2" FontSize="11" Click="UndoExcludeThumb_Click" />
+                                                    <TextBlock x:Name="StyleUndoExcludeText" Text="已隐藏 1 张素材并自动补位" FontSize="11" VerticalAlignment="Center" />
+                                                    <Button Grid.Column="1" Content="撤销隐藏" Padding="8,2" FontSize="11" Click="UndoExcludeThumb_Click" />
                                                 </Grid>
                                             </Border>
                                             <ItemsRepeater x:Name="CandidateThumbsRepeater">
