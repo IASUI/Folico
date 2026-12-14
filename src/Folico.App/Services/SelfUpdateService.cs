@@ -258,6 +258,32 @@ public static class SelfUpdateService
         }
         if (string.IsNullOrEmpty(pa.Pre) && !string.IsNullOrEmpty(pb.Pre)) return 1;
         if (!string.IsNullOrEmpty(pa.Pre) && string.IsNullOrEmpty(pb.Pre)) return -1;
-        return string.Compare(pa.Pre, pb.Pre, StringComparison.OrdinalIgnoreCase);
+        if (string.IsNullOrEmpty(pa.Pre) && string.IsNullOrEmpty(pb.Pre)) return 0;
+
+        // SemVer 2.0.0 逐段比较预发布标识（数值段按数字比较，确保 beta.10 > beta.9）
+        var preA = pa.Pre.Split('.');
+        var preB = pb.Pre.Split('.');
+        int preLen = Math.Max(preA.Length, preB.Length);
+        for (int i = 0; i < preLen; i++)
+        {
+            if (i >= preA.Length) return -1;
+            if (i >= preB.Length) return 1;
+            bool numA = int.TryParse(preA[i], out int ia);
+            bool numB = int.TryParse(preB[i], out int ib);
+            if (numA && numB)
+            {
+                if (ia != ib) return ia.CompareTo(ib);
+            }
+            else if (numA != numB)
+            {
+                return numA ? -1 : 1;
+            }
+            else
+            {
+                int cmp = string.Compare(preA[i], preB[i], StringComparison.OrdinalIgnoreCase);
+                if (cmp != 0) return cmp;
+            }
+        }
+        return 0;
     }
 }
