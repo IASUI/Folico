@@ -23,7 +23,8 @@ public enum FolderOriginKind
     Auto,
     Manual,
     Style,
-    External
+    External,
+    WindowsDefault
 }
 
 public sealed class PeekWatchRecord

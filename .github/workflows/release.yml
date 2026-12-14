@@ -117,6 +117,26 @@ jobs:
           }
           $checksumLines | Set-Content -Path "dist/SHA256SUMS.txt" -Encoding ASCII
 
+      - name: Verify Windows icons in release packages
+        shell: pwsh
+        run: |
+          Add-Type -Namespace Release -Name Icons -MemberDefinition @'
+          [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+          public static extern uint ExtractIconEx(string file, int index, IntPtr large, IntPtr small, uint count);
+          '@
+          function Assert-Icon([string]$path) {
+            $file = (Get-Item -LiteralPath $path -ErrorAction Stop).FullName
+            $groups = [Release.Icons]::ExtractIconEx($file, -1, [IntPtr]::Zero, [IntPtr]::Zero, 0)
+            if ($groups -eq 0 -or $groups -eq [uint32]::MaxValue) { throw "Missing icon in $file" }
+            Write-Host "$path has $groups icon group(s)"
+          }
+          foreach ($dir in @("dist/portable", "dist/standalone")) {
+            Assert-Icon "$dir/Folico.exe"
+            Assert-Icon "$dir/app/Folico.App.exe"
+            Assert-Icon "$dir/app/Assets/Folico.ico"
+          }
+          Assert-Icon "dist/Folico-Setup-win-x64.exe"
+
       - name: Attest Build Provenance
         if: startsWith(github.ref, 'refs/tags/v')
         uses: actions/attest-build-provenance@v2
@@ -147,8 +167,8 @@ jobs:
 
           $sb = New-Object System.Text.StringBuilder
           if ($isPre) {
-            [void]$sb.AppendLine("> ⚠️ **预发布测试版 / Pre-release Build** — 供抢鲜体验与实测反馈，正式版发布后将自动清理同版本旧 Beta。")
-            [void]$sb.AppendLine("> *This is a pre-release build for early testing. Superseded pre-releases are cleaned up automatically once the stable release ships.*")
+            [void]$sb.AppendLine("> ⚠️ **预发布测试版 / Pre-release Build** — 供抢鲜体验与实测反馈。")
+            [void]$sb.AppendLine("> *This is a pre-release build for early testing.*")
             [void]$sb.AppendLine()
           }
 
@@ -159,22 +179,23 @@ jobs:
           [void]$sb.AppendLine("### 📥 下载说明")
           [void]$sb.AppendLine("| 安装包 | 适用场景 |")
           [void]$sb.AppendLine("| :--- | :--- |")
-          [void]$sb.AppendLine("| `Folico-Setup-win-x64.exe` | **推荐**：标准安装版，自动检测并按需在线补装缺失的 .NET 8 / Windows App Runtime 1.7 |")
-          [void]$sb.AppendLine("| `Folico-Portable-win-x64.zip` | 精简绿色便携版（自带 `.portable` 标记，配置与缓存留在程序目录） |")
-          [void]$sb.AppendLine("| `Folico-Standalone-win-x64.zip` | 零依赖独立绿色版（内含全部运行库，解压即用） |")
-          [void]$sb.AppendLine("| `SHA256SUMS.txt` | 产物 SHA-256 校验和 |")
+          [void]$sb.AppendLine('| `Folico-Setup-win-x64.exe` | **推荐**：标准安装版，自动检测并按需在线补装缺失的 .NET 8 / Windows App Runtime 1.7 |')
+          [void]$sb.AppendLine('| `Folico-Portable-win-x64.zip` | 精简绿色便携版（自带 `.portable` 标记，配置与缓存留在程序目录） |')
+          [void]$sb.AppendLine('| `Folico-Standalone-win-x64.zip` | 零依赖独立绿色版（内含全部运行库，解压即用） |')
+          [void]$sb.AppendLine('| `SHA256SUMS.txt` | 产物 SHA-256 校验和 |')
           [void]$sb.AppendLine()
           [void]$sb.AppendLine("---")
           [void]$sb.AppendLine()
           [void]$sb.AppendLine("## English Release Notes")
           [void]$sb.AppendLine()
-          [void]$sb.AppendLine("Release **$tag** of **Folico** — modern Windows 11 native folder icon manager, large Peek-Thumb Folder Styles studio, and visual icon exclusion engine (WinUI 3 / .NET 8 + Rust).")
+          [void]$sb.AppendLine("Folico $tag adds a searchable icon gallery, a full-workspace review for automatic changes, seven live filters, four folder shells and eight layouts. Review proposed replacements or removals before applying them. Migrate FolderIconManager icons by matching existing references and preferences.")
+          [void]$sb.AppendLine("Windows builds now verify icons in both launchers, the app and the installer.")
           [void]$sb.AppendLine()
           [void]$sb.AppendLine("### 📦 Downloads")
-          [void]$sb.AppendLine("- **`Folico-Setup-win-x64.exe` (Recommended)**: Lightweight Windows installer that auto-detects and installs missing .NET 8 Desktop Runtime & Windows App Runtime 1.7 on demand.")
-          [void]$sb.AppendLine("- **`Folico-Portable-win-x64.zip`**: Slim portable archive (includes `.portable` marker; keeps config & cache self-contained).")
-          [void]$sb.AppendLine("- **`Folico-Standalone-win-x64.zip`**: Self-contained zero-dependency portable archive.")
-          [void]$sb.AppendLine("- **`SHA256SUMS.txt`**: SHA-256 checksums for all release artifacts.")
+          [void]$sb.AppendLine('- **`Folico-Setup-win-x64.exe` (Recommended)**: Lightweight Windows installer that auto-detects and installs missing .NET 8 Desktop Runtime & Windows App Runtime 1.7 on demand.')
+          [void]$sb.AppendLine('- **`Folico-Portable-win-x64.zip`**: Slim portable archive (includes `.portable` marker; keeps config & cache self-contained).')
+          [void]$sb.AppendLine('- **`Folico-Standalone-win-x64.zip`**: Self-contained zero-dependency portable archive.')
+          [void]$sb.AppendLine('- **`SHA256SUMS.txt`**: SHA-256 checksums for all release artifacts.')
 
           $sb.ToString() | Set-Content -Path $out -Encoding UTF8
 
@@ -192,17 +213,3 @@ jobs:
             dist/Folico-Portable-win-x64.zip
             dist/Folico-Standalone-win-x64.zip
             dist/SHA256SUMS.txt
-
-      - name: Cleanup Superseded Pre-releases on Stable Tag
-        if: startsWith(github.ref, 'refs/tags/v') && steps.ver.outputs.is_prerelease == 'false'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        shell: pwsh
-        run: |
-          $base = "v${{ steps.ver.outputs.core_version }}-"
-          $rels = gh release list --limit 30 --json tagName,isPrerelease | ConvertFrom-Json
-          foreach ($r in $rels) {
-            if ($r.isPrerelease -and $r.tagName.StartsWith($base)) {
-              gh release delete $r.tagName --yes --cleanup-tag
-            }
-          }

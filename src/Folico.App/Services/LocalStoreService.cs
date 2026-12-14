@@ -31,8 +31,8 @@ public sealed class LocalStoreService
         {
             if (File.Exists(_folderOriginsPath))
             {
-                return JsonSerializer.Deserialize<Dictionary<string, FolderOriginKind>>(File.ReadAllText(_folderOriginsPath), JsonOpts)
-                       ?? new(StringComparer.OrdinalIgnoreCase);
+                var values = JsonSerializer.Deserialize<Dictionary<string, FolderOriginKind>>(File.ReadAllText(_folderOriginsPath), JsonOpts);
+                return new Dictionary<string, FolderOriginKind>(values ?? [], StringComparer.OrdinalIgnoreCase);
             }
         }
         catch { }

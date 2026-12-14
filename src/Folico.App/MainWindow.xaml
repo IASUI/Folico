@@ -68,6 +68,68 @@
                 </InfoBar>
 
                 <!-- ==================== 页面 1：文件夹工作台 ==================== -->
+                <Grid x:Name="GalleryPicker" Grid.Row="1" Padding="20,16" RowSpacing="14" Visibility="Collapsed" KeyDown="Gallery_KeyDown">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                    <StackPanel Orientation="Horizontal" Spacing="16">
+                        <Button Click="GalleryBack_Click" Content="←  返回"/>
+                        <TextBlock Text="从图库选图标" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="GalleryCount" VerticalAlignment="Center" Opacity="0.72"/>
+                    </StackPanel>
+                    <TextBox x:Name="GalleryQuery" Grid.Row="1" PlaceholderText="按图标名称搜索，例如 PixPin 或截图日期" TextChanged="GalleryQueryChanged"/>
+                    <Grid Grid.Row="2" ColumnSpacing="16">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="242"/></Grid.ColumnDefinitions>
+                        <Grid>
+                            <GridView x:Name="GalleryGrid" SelectionMode="Single" SelectionChanged="GallerySelectionChanged" IsItemClickEnabled="False" Padding="0,0,4,8">
+                                <GridView.ItemContainerStyle>
+                                    <Style TargetType="GridViewItem">
+                                        <Setter Property="Margin" Value="0,0,8,8"/>
+                                        <Setter Property="Padding" Value="0"/>
+                                        <Setter Property="CornerRadius" Value="8"/>
+                                    </Style>
+                                </GridView.ItemContainerStyle>
+                            </GridView>
+                            <TextBlock x:Name="GalleryEmpty" Visibility="Collapsed" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0.74"/>
+                        </Grid>
+                        <Border Grid.Column="1" Padding="14" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="10">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <StackPanel Spacing="12">
+                                    <TextBlock Text="应用目标" FontSize="12" Opacity="0.68"/>
+                                    <TextBlock x:Name="GalleryTarget" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis"/>
+                                    <Border Height="166" Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="8">
+                                        <Image x:Name="GalleryPreview" Height="144" Width="144" Stretch="Uniform"/>
+                                    </Border>
+                                    <TextBlock x:Name="GalleryChoice" TextWrapping="Wrap" MaxLines="3" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="GalleryNote" FontSize="12" TextWrapping="Wrap" Opacity="0.82"/>
+                                    <Button x:Name="GalleryConfirm" HorizontalAlignment="Stretch" Style="{ThemeResource AccentButtonStyle}" Click="GalleryConfirm_Click" IsEnabled="False" Content="应用到当前文件夹"/>
+                                    <Button HorizontalAlignment="Stretch" Content="取消" Click="GalleryBack_Click"/>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Border>
+                    </Grid>
+                </Grid>
+
+                <Grid x:Name="ReviewPage" Grid.Row="1" Visibility="Collapsed" Padding="20,12" RowSpacing="12">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <StackPanel Orientation="Horizontal" Spacing="16">
+                        <Button Content="返回工作台" Click="ReviewBack_Click"/>
+                        <TextBlock Text="审查图标更改" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <StackPanel Grid.Row="1" Spacing="8">
+                        <RadioButtons x:Name="ReviewMode" MaxColumns="3" SelectedIndex="0" SelectionChanged="ReviewModeChanged">
+                            <x:String>智能补齐与清理</x:String>
+                            <x:String>重扫全部自动目录</x:String>
+                            <x:String>全部重新扫描</x:String>
+                        </RadioButtons>
+                        <TextBlock x:Name="ReviewHint" TextWrapping="Wrap" FontSize="13"/>
+                    </StackPanel>
+                    <ScrollViewer Grid.Row="2" x:Name="ReviewScroll">
+                        <StackPanel x:Name="ReviewList" Spacing="8" Padding="0,0,12,8"/>
+                    </ScrollViewer>
+                    <Grid Grid.Row="3">
+                        <Button Content="返回工作台" Click="ReviewBack_Click"/>
+                        <Button x:Name="ReviewApply" Style="{ThemeResource AccentButtonStyle}" HorizontalAlignment="Right" Click="ApplyReview_Click"/>
+                    </Grid>
+                </Grid>
                 <Grid x:Name="WorkbenchPage" Grid.Row="1" Visibility="Visible">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -104,7 +166,7 @@
                                     </StackPanel>
                                 </Button>
                                 <Button x:Name="AutoApplyAllBtn" Grid.Column="4" Style="{ThemeResource AccentButtonStyle}" VerticalAlignment="Center" Click="AutoApplyAll_Click"
-                                        ToolTipService.ToolTip="智能预检未设图标与命中新排除规则的目录（严格保护手动/外部/样式目录），确认后批量应用">
+                                        ToolTipService.ToolTip="预览补齐、替换和恢复默认的目录，确认后批量应用">
                                     <StackPanel Orientation="Horizontal" Spacing="6">
                                         <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE945;" FontSize="14" />
                                         <TextBlock Text="智能自动设置" FontWeight="SemiBold" />
@@ -118,11 +180,6 @@
                                 <ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <TextBox x:Name="SearchFolderBox" PlaceholderText="搜索文件夹名称..." TextChanged="SearchFolderBox_TextChanged" />
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                <Button x:Name="FilterAllBtn" Content="全部" Padding="10,5" FontSize="12" Style="{ThemeResource AccentButtonStyle}" Click="FilterAll_Click" />
-                                <Button x:Name="FilterUnsetBtn" Content="未设图标" Padding="10,5" FontSize="12" Click="FilterUnset_Click" />
-                                <Button x:Name="FilterSetBtn" Content="已设置" Padding="10,5" FontSize="12" Click="FilterSet_Click" />
-                            </StackPanel>
                             <ComboBox x:Name="SortBox" Grid.Column="2" Width="138" SelectedIndex="0" SelectionChanged="SortBox_SelectionChanged">
                                 <x:String>创建时间 ↓</x:String>
                                 <x:String>修改时间 ↓</x:String>
@@ -130,6 +187,9 @@
                                 <x:String>图标状态</x:String>
                             </ComboBox>
                         </Grid>
+                        <ScrollViewer HorizontalScrollBarVisibility="Auto" HorizontalScrollMode="Enabled" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
+                            <StackPanel x:Name="FilterBar" Spacing="6" Orientation="Horizontal" />
+                        </ScrollViewer>
                     </StackPanel>
 
                     <!-- 中部：左文件夹网格（含精美空态）+ 右三层精致详情面板 -->
@@ -201,12 +261,21 @@
 
                                     <!-- 层 2：主动作 + 2x2 彩色来源入口 + 文件夹样式入口 -->
                                     <StackPanel Spacing="8">
-                                        <Button x:Name="InspAutoBtn" Style="{ThemeResource AccentButtonStyle}" HorizontalAlignment="Stretch" Padding="12,8" IsEnabled="False" Click="InspAutoMatch_Click">
-                                            <StackPanel Orientation="Horizontal" Spacing="7" HorizontalAlignment="Center">
-                                                <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE945;" FontSize="14" />
-                                                <TextBlock Text="智能匹配最佳图标" FontWeight="SemiBold" FontSize="13" />
-                                            </StackPanel>
-                                        </Button>
+                                        <Grid ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                            <Button x:Name="InspAutoBtn" Style="{ThemeResource AccentButtonStyle}" HorizontalAlignment="Stretch" Padding="6,9" IsEnabled="False" Click="InspAutoMatch_Click" ToolTipService.ToolTip="智能匹配最佳图标">
+                                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                                    <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE945;" FontSize="14"/>
+                                                    <TextBlock Text="智能匹配" FontWeight="SemiBold" FontSize="13"/>
+                                                </StackPanel>
+                                            </Button>
+                                            <Button x:Name="InspGalleryBtn" Grid.Column="1" HorizontalAlignment="Stretch" Padding="6,9" IsEnabled="False" Click="InspGallery_Click" ToolTipService.ToolTip="从图标收藏库选择并设为手动图标">
+                                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                                    <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE735;" FontSize="14" Foreground="#E9AB36"/>
+                                                    <TextBlock Text="从图库选图标" FontWeight="SemiBold" FontSize="13"/>
+                                                </StackPanel>
+                                            </Button>
+                                        </Grid>
 
                                         <Grid ColumnSpacing="8" RowSpacing="8">
                                             <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
@@ -326,7 +395,7 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel Spacing="2">
                                 <TextBlock Text="文件夹样式工坊" Style="{ThemeResource TitleTextBlockStyle}" FontSize="22" />
-                                <TextBlock Text="8 种文件夹造型 × 彩色角标与 5 种底图 × 透明无框透视缩略图（不重复填坑）" FontSize="12" Opacity="0.68" />
+                                <TextBlock Text="4 款经典外壳 · 8 种透视排版 · 透明素材自动去框，不重复填图" FontSize="12" Opacity="0.68" />
                             </StackPanel>
                             <Border Grid.Column="1" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="4" VerticalAlignment="Center">
@@ -390,7 +459,8 @@
                                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="14">
                                         <StackPanel Spacing="8">
                                             <TextBlock Text="透视排版（有几张图排几张，透明图自动去框）" Style="{ThemeResource BodyStrongTextBlockStyle}" />
-                                            <Grid x:Name="PeekLayoutsGrid" ColumnSpacing="8">
+                                            <Grid x:Name="PeekLayoutsGrid" ColumnSpacing="8" RowSpacing="8">
+                                                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
                                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                                             </Grid>
                                         </StackPanel>
@@ -412,7 +482,7 @@
                                     <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="14">
                                         <StackPanel Spacing="8">
-                                            <TextBlock Text="文件夹造型（8 种架构风格）" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                                            <TextBlock Text="4 款经典外壳" Style="{ThemeResource BodyStrongTextBlockStyle}" />
                                             <Grid x:Name="ShellStylesGrid" ColumnSpacing="8" RowSpacing="8">
                                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                                                 <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
@@ -504,11 +574,14 @@
                                             <Grid ColumnSpacing="8">
                                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                                                 <StackPanel VerticalAlignment="Center">
-                                                    <TextBlock Text="目录内部候选素材（点击勾选 1～4 张，点 ✕ 仅从本次候选隐藏）" Style="{ThemeResource BodyStrongTextBlockStyle}" />
-                                                    <TextBlock x:Name="StyleThumbCountText" Text="当前展示 8 张示例素材；绑定目标目录后自动扫描真实图片/视频/图标" FontSize="11" Opacity="0.65" />
+                                                    <TextBlock Text="候选素材 · 勾选 1～4 张" TextWrapping="Wrap" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                                                    <TextBlock x:Name="StyleThumbCountText" TextWrapping="Wrap" Text="当前展示 8 张示例素材；绑定目标目录后自动扫描真实图片/视频/图标" FontSize="11" Opacity="0.65" />
                                                 </StackPanel>
                                                 <Button Grid.Column="1" Padding="10,4" FontSize="12" Content="↻ 重抓" Click="HarvestThumbs_Click" />
-                                                <Button Grid.Column="2" Padding="10,4" FontSize="12" Content="+ 选图" Click="StyleAddThumbFile_Click" />
+                                                <StackPanel Orientation="Horizontal" Grid.Column="2" Spacing="6">
+                                                    <Button Padding="10,4" FontSize="12" Content="图库" Click="StyleGallery_Click"/>
+                                                    <Button Padding="10,4" FontSize="12" Content="选文件" Click="StyleAddThumbFile_Click"/>
+                                                </StackPanel>
                                                 <Button Grid.Column="3" Padding="10,4" FontSize="12" Content="✂ 截图" Click="StyleSnipThumb_Click" />
                                             </Grid>
                                             <Border x:Name="StyleUndoExcludeBar" Visibility="Collapsed"
@@ -625,6 +698,11 @@
                     <StackPanel Spacing="16">
                         <TextBlock Text="外观与设置" Style="{ThemeResource TitleTextBlockStyle}" FontSize="24" />
 
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="迁移 FolderIconManager" FontWeight="SemiBold"/>
+                            <TextBlock Text="按原文件夹与图标的对应关系导入，保留手动选择、默认图标和排除规则。" TextWrapping="Wrap" Opacity="0.75"/>
+                            <Button Content="选择旧工具目录并预览" Click="MigrateLegacy_Click"/>
+                        </StackPanel>
                         <StackPanel Spacing="8">
                             <TextBlock Text="外观与快捷操作" Style="{ThemeResource BodyStrongTextBlockStyle}" Opacity="0.88" />
 

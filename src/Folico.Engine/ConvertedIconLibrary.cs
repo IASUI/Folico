@@ -66,7 +66,7 @@ public sealed class ConvertedIconLibrary
         {
             File.WriteAllBytes(fullPath, opt);
         }
-        if (!string.IsNullOrWhiteSpace(suggestedName))
+        if (!string.IsNullOrWhiteSpace(suggestedName) && !_displayNames.ContainsKey(fileName))
         {
             _displayNames[fileName] = suggestedName.Trim();
             SaveNames();

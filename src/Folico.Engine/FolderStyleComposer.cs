@@ -24,7 +24,11 @@ public enum FolderPeekLayout
     Grid4,         // 四宫格视窗（按实际数量自适应 1~4 张，绝不重复填坑）
     Hero1,         // 单图大封面探出
     Fan2,          // 双卡扇形展开（仅 1 张时自动退化为单图）
-    Stack3         // 三联卡片堆叠（按实际 1~3 张绘制，绝不重复）
+    Stack3,
+    Feature3,
+    Strip3,
+    Polaroid1,
+    FullBleed
 }
 
 public enum BadgeBackdropStyle
@@ -70,12 +74,12 @@ public static class FolderStyleComposer
     public static IReadOnlyList<FolderCategoryPreset> BuiltInCategoryPresets { get; } =
     [
         new("cat-game",  "游戏库",   "幻影紫 · 游戏手柄", new(FolderShellStyle.FluentGlass,  FolderPeekLayout.CategoryOnly, "#A78BFA", "#6D28D9", "game",  BadgeBackdrop: BadgeBackdropStyle.None)),
-        new("cat-video", "影视动画", "琥珀金 · 电影场记", new(FolderShellStyle.MacSleek,     FolderPeekLayout.CategoryOnly, "#FBBF24", "#D97706", "video", BadgeBackdrop: BadgeBackdropStyle.None)),
+        new("cat-video", "影视动画", "琥珀金 · 电影场记", new(FolderShellStyle.FluentGlass,     FolderPeekLayout.CategoryOnly, "#FBBF24", "#D97706", "video", BadgeBackdrop: BadgeBackdropStyle.None)),
         new("cat-photo", "图片相册", "翡翠绿 · 风景画框", new(FolderShellStyle.ClassicSoft,  FolderPeekLayout.CategoryOnly, "#34D399", "#059669", "photo", BadgeBackdrop: BadgeBackdropStyle.None)),
         new("cat-music", "无损音乐", "绯樱红 · 渐变音符", new(FolderShellStyle.FluentGlass,  FolderPeekLayout.CategoryOnly, "#FB7185", "#E11D48", "music", BadgeBackdrop: BadgeBackdropStyle.None)),
-        new("cat-tools", "装机工具", "宝石蓝 · 齿轮扳手", new(FolderShellStyle.DualToneTab,  FolderPeekLayout.CategoryOnly, "#38BDF8", "#2563EB", "tools", BadgeBackdrop: BadgeBackdropStyle.None)),
+        new("cat-tools", "装机工具", "宝石蓝 · 齿轮扳手", new(FolderShellStyle.ClassicSoft,  FolderPeekLayout.CategoryOnly, "#38BDF8", "#2563EB", "tools", BadgeBackdrop: BadgeBackdropStyle.None)),
         new("cat-code",  "代码工程", "暗黑青 · 代码终端", new(FolderShellStyle.DarkNeon,     FolderPeekLayout.CategoryOnly, "#22D3EE", "#0891B2", "code",  BadgeBackdrop: BadgeBackdropStyle.None)),
-        new("cat-star",  "精选收藏", "立式盒 · 鎏金星标", new(FolderShellStyle.VerticalCase, FolderPeekLayout.CategoryOnly, "#FCD34D", "#D97706", "star",  BadgeBackdrop: BadgeBackdropStyle.None)),
+        new("cat-star",  "精选收藏", "鎏金星标", new(FolderShellStyle.FlatBorder, FolderPeekLayout.CategoryOnly, "#FCD34D", "#D97706", "star",  BadgeBackdrop: BadgeBackdropStyle.None)),
         new("cat-docs",  "归档资料", "极简蓝 · 书签文档", new(FolderShellStyle.FlatBorder,   FolderPeekLayout.CategoryOnly, "#60A5FA", "#3B82F6", "docs",  BadgeBackdrop: BadgeBackdropStyle.None)),
     ];
 
@@ -162,7 +166,7 @@ public static class FolderStyleComposer
         var loadedThumbs = new List<Bitmap>();
         try
         {
-            foreach (var raw in thumbnails.Take(4))
+            foreach (var raw in thumbnails.DistinctBy(t => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(t))).Take(4))
             {
                 try
                 {
@@ -211,7 +215,12 @@ public static class FolderStyleComposer
                 if (!isVertical && !isCrystal)
                 {
                     // 前盖真正压低到 y=174 (约底端 27% 高度)，带平滑圆角折耳/曲线与磨砂玻璃高光！
-                    float lipY = style.Layout == FolderPeekLayout.Grid4 ? 178f : 168f;
+                    float lipY = style.Layout switch
+                    {
+                        FolderPeekLayout.FullBleed => 192f,
+                        FolderPeekLayout.Feature3 or FolderPeekLayout.Grid4 => 178f,
+                        _ => 168f
+                    };
                     DrawFrontCover(g, style.ShellStyle, primary, secondary, isLowLip: true, lipTopY: lipY);
                 }
                 else if (isVertical)
@@ -674,6 +683,37 @@ public static class FolderStyleComposer
         }
 
         // 标准宽比例文件夹：大视野探出（顶部直达 y=14..24，底部自然伸入低位前盖之下，露出约 75% 视野！）
+        switch (style.Layout)
+        {
+            case FolderPeekLayout.FullBleed:
+                DrawSmartThumbnail(g, thumbs[0], new RectangleF(19, 17, 218, 198), 14, border, true);
+                return;
+            case FolderPeekLayout.Polaroid1:
+                var saved = g.Save();
+                g.TranslateTransform(128, 107);
+                g.RotateTransform(-7);
+                g.TranslateTransform(-128, -107);
+                if (!HasTransparentBackground(thumbs[0]))
+                {
+                    using var paper = new SolidBrush(Color.FromArgb(255, 255, 253, 248));
+                    using var frame = CreateRoundedRect(new RectangleF(41, 12, 174, 191), 6);
+                    g.FillPath(paper, frame);
+                }
+                DrawSmartThumbnail(g, thumbs[0], new RectangleF(50, 21, 156, 139), 3, false);
+                g.Restore(saved);
+                return;
+            case FolderPeekLayout.Feature3 when n >= 2:
+                DrawSmartThumbnail(g, thumbs[0], new RectangleF(22, 25, 130, 166), 10, border, true);
+                DrawSmartThumbnail(g, thumbs[1], new RectangleF(158, 25, 76, n == 2 ? 166 : 74), 8, border, true);
+                if (n > 2) DrawSmartThumbnail(g, thumbs[2], new RectangleF(158, 105, 76, 86), 8, border, true);
+                return;
+            case FolderPeekLayout.Strip3 when n >= 2:
+                int count = Math.Min(n, 3);
+                float width = (212f - (count - 1) * 5f) / count;
+                for (int i = 0; i < count; i++)
+                    DrawSmartThumbnail(g, thumbs[i], new RectangleF(22 + i * (width + 5), 22, width, 172), 9, border, true);
+                return;
+        }
         if (style.Layout == FolderPeekLayout.Hero1 || n == 1)
         {
             DrawSmartThumbnail(g, thumbs[0], new RectangleF(32, 14, 192, 192), 16, border, withDropShadow: true);

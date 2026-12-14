@@ -44,13 +44,6 @@ public sealed partial class MainWindow : Window
         FolderIconInspection Inspection
     );
 
-    private sealed class AutoPreFlightItem
-    {
-        public required FolderCardVm Folder { get; init; }
-        public required IconCandidate Candidate { get; set; }
-        public required string Reason { get; init; }
-        public bool IsChecked { get; set; } = true;
-    }
 
     private readonly string _installRoot;
     private readonly StoragePathService _storage;
@@ -73,7 +66,7 @@ public sealed partial class MainWindow : Window
     private FolderUndoSnapshot? _lastUndo;
     private AppUpdateInfo? _pendingUpdate;
 
-    private string _filterMode = "all"; // all | unset | set
+    private string _filterMode = "all";
     private bool _isInitializing = true;
     private bool _snipInProgress;
 
@@ -100,10 +93,10 @@ public sealed partial class MainWindow : Window
     private (HarvestedThumb Thumb, int Index, string? ExclusionId)? _lastExcludedThumb;
 
     // 复用卡片控件 + 防抖 Token（彻底根治调颜色闪烁！）
-    private readonly Border?[] _shellCardBorders = new Border?[8];
-    private readonly Image?[] _shellCardImages = new Image?[8];
-    private readonly Border?[] _peekCardBorders = new Border?[4];
-    private readonly Image?[] _peekCardImages = new Image?[4];
+    private readonly Border?[] _shellCardBorders = new Border?[4];
+    private readonly Image?[] _shellCardImages = new Image?[4];
+    private readonly Border?[] _peekCardBorders = new Border?[8];
+    private readonly Image?[] _peekCardImages = new Image?[8];
     private CancellationTokenSource? _colorDebounceCts;
 
     // Win32 Subclass (最小窗口尺寸 + 全局截图快捷键)
@@ -162,14 +155,10 @@ public sealed partial class MainWindow : Window
 
     private static readonly (FolderShellStyle Style, string Title, string Sub)[] ShellStyleDefs =
     [
-        (FolderShellStyle.FluentGlass,  "磨砂云母", "Win11 质感"),
-        (FolderShellStyle.ClassicSoft,  "经典立体", "柔光阴影"),
-        (FolderShellStyle.MacSleek,     "Mac 流线", "高雅圆润"),
+        (FolderShellStyle.FluentGlass,  "Win11 磨砂云母", "阶梯折耳"),
+        (FolderShellStyle.ClassicSoft,  "经典立体柔光", "亚克力口袋"),
         (FolderShellStyle.DarkNeon,     "暗黑霓虹", "赛博光边"),
-        (FolderShellStyle.VerticalCase, "立式盒装", "实体封面"),
-        (FolderShellStyle.CrystalFrame, "通透画框", "玻璃留白"),
-        (FolderShellStyle.DualToneTab,  "撞色标签", "撞色索引"),
-        (FolderShellStyle.FlatBorder,   "极简扁平", "细线轻框"),
+        (FolderShellStyle.FlatBorder,   "极简扁平描边", "细线轻框"),
     ];
 
     private static readonly (BadgeBackdropStyle Style, string Label)[] BackdropDefs =
@@ -443,7 +432,10 @@ public sealed partial class MainWindow : Window
     private void MainNav_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
         if (args.SelectedItemContainer is not NavigationViewItem item) return;
+        if (GalleryPicker?.Visibility == Visibility.Visible) CloseGallery();
         var tag = item.Tag?.ToString() ?? "workbench";
+        if (tag != "workbench" && ReviewPage?.Visibility == Visibility.Visible) CloseReview();
+        if (tag == "workbench" && !_isInitializing && _allFolders.Count > 0) _ = RefreshExclusionHitsAsync();
         WorkbenchPage.Visibility = tag == "workbench" ? Visibility.Visible : Visibility.Collapsed;
         StylesPage.Visibility = tag == "styles" ? Visibility.Visible : Visibility.Collapsed;
         LibraryPage.Visibility = tag == "library" ? Visibility.Visible : Visibility.Collapsed;
@@ -480,13 +472,22 @@ public sealed partial class MainWindow : Window
     // ==================== 状态来源追踪 ====================
     private FolderOriginKind GetEffectiveOrigin(FolderCardVm vm)
     {
-        if (!vm.Inspection.HasIcon) return FolderOriginKind.Unset;
+        if (!vm.Inspection.HasIcon) return _folderOrigins.GetValueOrDefault(vm.FolderPath) switch
+        {
+            FolderOriginKind.WindowsDefault => FolderOriginKind.WindowsDefault,
+            FolderOriginKind.Manual => FolderOriginKind.Manual,
+            _ => FolderOriginKind.Unset
+        };
+        if (LegacyMigration.IsLegacyLocal(vm.Inspection.ResolvedIconPath)) return FolderOriginKind.External;
         if (!vm.Inspection.IsManaged) return FolderOriginKind.External;
         return _folderOrigins.TryGetValue(vm.FolderPath, out var kind) ? kind : FolderOriginKind.Auto;
     }
 
     private void RecordFolderOrigin(string folderPath, FolderOriginKind kind)
     {
+        if (kind != FolderOriginKind.Style &&
+            _peekWatches.RemoveAll(x => string.Equals(x.FolderPath,folderPath,StringComparison.OrdinalIgnoreCase)) > 0)
+            _store.SavePeekWatches(_peekWatches);
         if (kind == FolderOriginKind.Unset) _folderOrigins.Remove(folderPath);
         else _folderOrigins[folderPath] = kind;
         _store.SaveFolderOrigins(_folderOrigins);
@@ -494,6 +495,7 @@ public sealed partial class MainWindow : Window
 
     private static (string Label, Color Bg, Color Fg) GetOriginBadgeVisual(FolderOriginKind kind) => kind switch
     {
+        FolderOriginKind.WindowsDefault => ("保留默认", Color.FromArgb(28, 148, 163, 184), Color.FromArgb(255, 148, 163, 184)),
         FolderOriginKind.Auto     => ("自动设置",   Color.FromArgb(36, 16, 185, 129),  Color.FromArgb(255, 52, 211, 153)),
         FolderOriginKind.Manual   => ("手动设置",   Color.FromArgb(36, 59, 130, 246),  Color.FromArgb(255, 96, 165, 250)),
         FolderOriginKind.Style    => ("文件夹样式", Color.FromArgb(36, 168, 85, 247),  Color.FromArgb(255, 192, 132, 252)),
@@ -604,7 +606,13 @@ public sealed partial class MainWindow : Window
                 return items;
             });
 
+            if (_manualPaths != null && !string.Equals(_manualRoot, rootPath, StringComparison.OrdinalIgnoreCase))
+            {
+                _manualPaths = null;
+                _filterMode = "all";
+            }
             _allFolders = list;
+            await RefreshExclusionHitsAsync(false);
             if (_selectedFolder is not null)
             {
                 var still = _allFolders.FirstOrDefault(f => string.Equals(f.FolderPath, _selectedFolder.FolderPath, StringComparison.OrdinalIgnoreCase));
@@ -633,6 +641,8 @@ public sealed partial class MainWindow : Window
 
     private void RenderFolderGrid()
     {
+        if (FilterBar == null || SearchFolderBox == null) return;
+        UpdateFilters();
         bool hasFolders = _allFolders.Count > 0;
         WorkbenchEmptyState.Visibility = hasFolders ? Visibility.Collapsed : Visibility.Visible;
         FolderGridScroll.Visibility = hasFolders ? Visibility.Visible : Visibility.Collapsed;
@@ -643,12 +653,7 @@ public sealed partial class MainWindow : Window
         if (!string.IsNullOrEmpty(q))
             seq = seq.Where(f => f.Name.Contains(q, StringComparison.OrdinalIgnoreCase));
 
-        seq = _filterMode switch
-        {
-            "unset" => seq.Where(f => !f.Inspection.HasIcon),
-            "set" => seq.Where(f => f.Inspection.HasIcon),
-            _ => seq
-        };
+        seq = seq.Where(f => MatchesFilter(f, _filterMode));
 
         seq = SortBox.SelectedIndex switch
         {
@@ -691,6 +696,10 @@ public sealed partial class MainWindow : Window
             };
 
             var (label, bg, fg) = GetOriginBadgeVisual(GetEffectiveOrigin(vm));
+            if (NeedsLegacyReview(vm))
+                (label,bg,fg) = ("待核对 · 已保护",Color.FromArgb(38,226,122,60),Color.FromArgb(255,220,122,60));
+            if (_hits.Contains(vm.FolderPath))
+                (label,bg,fg) = ("命中排除", Color.FromArgb(52,245,158,11), Color.FromArgb(255,214,136,5));
             var statusPill = new Border
             {
                 Background = new SolidColorBrush(bg),
@@ -746,12 +755,12 @@ public sealed partial class MainWindow : Window
         var origin = GetEffectiveOrigin(vm);
         var (label, bg, fg) = GetOriginBadgeVisual(origin);
         InspectorNameText.Text = vm.Name;
-        InspectorOriginText.Text = label;
+        InspectorOriginText.Text = NeedsLegacyReview(vm) ? "待核对" : label;
         InspectorOriginBadge.Background = new SolidColorBrush(bg);
         InspectorOriginText.Foreground = new SolidColorBrush(fg);
         InspectorStatusText.Text = vm.Inspection.HasIcon
             ? (vm.Inspection.IsManaged ? "Folico 托管（已无损 PNG-ICO 优化防黑图）" : $"外部图标：{vm.Inspection.RawReference}")
-            : "尚未设置自定义图标";
+            : NeedsLegacyReview(vm) ? "原图引用缺失，已保护。可从图库选图标。" : "尚未设置自定义图标";
 
         SetInspectorButtonsEnabled(true, vm.Inspection.HasIcon);
         _ = UpdateInspectorBottomButtonStatesAsync(vm);
@@ -761,6 +770,7 @@ public sealed partial class MainWindow : Window
     private void SetInspectorButtonsEnabled(bool hasSelection, bool hasIcon)
     {
         InspAutoBtn.IsEnabled = hasSelection;
+        InspGalleryBtn.IsEnabled = hasSelection;
         InspInFolderBtn.IsEnabled = hasSelection;
         InspSystemIconBtn.IsEnabled = hasSelection;
         InspPickFileBtn.IsEnabled = hasSelection;
@@ -797,7 +807,7 @@ public sealed partial class MainWindow : Window
         var path = vm.Inspection.ResolvedIconPath;
         bool isExcluded = await Task.Run(() =>
         {
-            try { return _exclusions.FindBestMatch(File.ReadAllBytes(path)) is not null; }
+            try { return _exclusions.FindBestMatch(CurrentIco(vm)) is not null; }
             catch { return false; }
         });
         bool isCollected = path.StartsWith(_library.LibraryDirectory, StringComparison.OrdinalIgnoreCase);
@@ -872,7 +882,7 @@ public sealed partial class MainWindow : Window
         {
             try
             {
-                var png = await Task.Run(() => IcoCodec.ExtractBestPng(File.ReadAllBytes(vm.Inspection.ResolvedIconPath)));
+                var png = await Task.Run(() => IcoCodec.ExtractBestPng(CurrentIco(vm)));
                 await SetImageFromPngBytesAsync(target, png);
                 return;
             }
@@ -880,332 +890,6 @@ public sealed partial class MainWindow : Window
         }
         var defaultPng = Path.Combine(AppContext.BaseDirectory, "Assets", "Folico.png");
         if (File.Exists(defaultPng)) target.Source = new BitmapImage(new Uri(defaultPng));
-    }
-
-    // ==================== 永远可交互的「智能自动设置 · 策略与预检确认」弹窗 ====================
-    private async void AutoApplyAll_Click(object sender, RoutedEventArgs e)
-    {
-        if (_allFolders.Count == 0)
-        {
-            SetStatus("warning", "请先选择一个父目录后再使用智能自动设置。");
-            return;
-        }
-
-        bool includeUnset = true;
-        bool includeExcludedAuto = true;
-        bool includeValidAuto = false;
-        bool includeProtected = false;
-
-        var readyItems = new List<AutoPreFlightItem>();
-        var needManual = new List<FolderCardVm>();
-        int protectedCount = 0;
-        int validAutoCount = 0;
-
-        async Task RunPreFlightScanAsync()
-        {
-            readyItems.Clear();
-            needManual.Clear();
-            protectedCount = 0;
-            validAutoCount = 0;
-
-            await Task.Run(() =>
-            {
-                foreach (var vm in _allFolders)
-                {
-                    var origin = GetEffectiveOrigin(vm);
-                    if (origin is FolderOriginKind.Manual or FolderOriginKind.External or FolderOriginKind.Style)
-                    {
-                        if (!includeProtected)
-                        {
-                            protectedCount++;
-                            continue;
-                        }
-                        var cand = _scanner.FindBestNonExcluded(vm.FolderPath, _exclusions);
-                        if (cand is not null)
-                            readyItems.Add(new AutoPreFlightItem { Folder = vm, Candidate = cand, Reason = $"强制重扫（原：{GetOriginBadgeVisual(origin).Label}）" });
-                        else
-                            needManual.Add(vm);
-                        continue;
-                    }
-
-                    if (origin == FolderOriginKind.Auto && !string.IsNullOrEmpty(vm.Inspection.ResolvedIconPath) && File.Exists(vm.Inspection.ResolvedIconPath))
-                    {
-                        ExclusionMatchResult? match = null;
-                        try { match = _exclusions.FindBestMatch(File.ReadAllBytes(vm.Inspection.ResolvedIconPath)); } catch { }
-
-                        if (match is not null)
-                        {
-                            if (!includeExcludedAuto) { validAutoCount++; continue; }
-                            var replacement = _scanner.FindBestNonExcluded(vm.FolderPath, _exclusions);
-                            if (replacement is not null)
-                                readyItems.Add(new AutoPreFlightItem { Folder = vm, Candidate = replacement, Reason = $"原图命中排除「{match.Entry.Name}」" });
-                            else
-                                needManual.Add(vm);
-                        }
-                        else if (includeValidAuto)
-                        {
-                            var cand = _scanner.FindBestNonExcluded(vm.FolderPath, _exclusions);
-                            if (cand is not null)
-                                readyItems.Add(new AutoPreFlightItem { Folder = vm, Candidate = cand, Reason = "重选更佳图标" });
-                            else
-                                validAutoCount++;
-                        }
-                        else
-                        {
-                            validAutoCount++;
-                        }
-                        continue;
-                    }
-
-                    // Unset
-                    if (!includeUnset) continue;
-                    var best = _scanner.FindBestNonExcluded(vm.FolderPath, _exclusions);
-                    if (best is not null)
-                        readyItems.Add(new AutoPreFlightItem { Folder = vm, Candidate = best, Reason = "未设图标" });
-                    else
-                        needManual.Add(vm);
-                }
-            });
-        }
-
-        SetBusy(true, "正在扫描目录状态与候选图标...");
-        try { await RunPreFlightScanAsync(); }
-        finally { SetBusy(false); }
-
-        var rootPanel = new StackPanel { Spacing = 10, MinWidth = 520 };
-        var summaryText = new TextBlock { FontSize = 12, Opacity = 0.8, TextWrapping = TextWrapping.Wrap };
-        var listPanel = new StackPanel { Spacing = 6 };
-        var scroll = new ScrollViewer { MaxHeight = 330, Content = listPanel };
-        ContentDialog? dlg = null;
-
-        // 顶部策略勾选栏（实时重扫，完全交给用户掌控！）
-        var stratGrid = new Grid { ColumnSpacing = 12, RowSpacing = 2 };
-        stratGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        stratGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        stratGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        stratGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-
-        var chkUnset = new CheckBox { Content = "处理未设图标目录", IsChecked = true, FontSize = 12 };
-        var chkExclAuto = new CheckBox { Content = "重扫命中排除库的目录", IsChecked = true, FontSize = 12 };
-        var chkValidAuto = new CheckBox { Content = "包含已自动设置的目录", IsChecked = false, FontSize = 12 };
-        var chkProtected = new CheckBox { Content = "允许覆盖手动/外部/样式", IsChecked = false, FontSize = 12 };
-
-        Grid.SetColumn(chkUnset, 0); Grid.SetRow(chkUnset, 0);
-        Grid.SetColumn(chkExclAuto, 1); Grid.SetRow(chkExclAuto, 0);
-        Grid.SetColumn(chkValidAuto, 0); Grid.SetRow(chkValidAuto, 1);
-        Grid.SetColumn(chkProtected, 1); Grid.SetRow(chkProtected, 1);
-        stratGrid.Children.Add(chkUnset);
-        stratGrid.Children.Add(chkExclAuto);
-        stratGrid.Children.Add(chkValidAuto);
-        stratGrid.Children.Add(chkProtected);
-
-        var stratCard = new Border
-        {
-            Background = (Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"],
-            BorderBrush = (Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"],
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(12, 8, 12, 8),
-            Child = stratGrid
-        };
-
-        void RebuildPreFlightList()
-        {
-            int checkedCount = readyItems.Count(x => x.IsChecked);
-            summaryText.Text = $"待应用 {readyItems.Count} 个（已勾 {checkedCount} 个） · 需手动处理 {needManual.Count} 个 · 受保护跳过 {protectedCount} 个 · 保留正常 {validAutoCount} 个";
-            if (dlg is not null)
-            {
-                dlg.IsPrimaryButtonEnabled = checkedCount > 0;
-                dlg.PrimaryButtonText = checkedCount > 0 ? $"确认应用所选 ({checkedCount})" : "无待应用项";
-            }
-
-            listPanel.Children.Clear();
-            if (readyItems.Count == 0 && needManual.Count == 0)
-            {
-                listPanel.Children.Add(new Border
-                {
-                    Background = (Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"],
-                    CornerRadius = new CornerRadius(8),
-                    Padding = new Thickness(14),
-                    Child = new TextBlock
-                    {
-                        Text = "当前策略下所有目录均已就绪。如需重新扫描已有图标的目录，可直接勾选上方「包含已自动设置的目录」或「允许覆盖手动/外部/样式」。",
-                        FontSize = 12,
-                        Opacity = 0.78,
-                        TextWrapping = TextWrapping.Wrap
-                    }
-                });
-                return;
-            }
-
-            foreach (var item in readyItems)
-            {
-                var row = new Border
-                {
-                    Background = (Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"],
-                    BorderBrush = (Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"],
-                    BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(6),
-                    Padding = new Thickness(10, 7, 10, 7)
-                };
-                var g = new Grid { ColumnSpacing = 10 };
-                g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-                var capItem = item;
-                var chk = new CheckBox { IsChecked = capItem.IsChecked, MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
-                chk.Checked += (_, _) => { capItem.IsChecked = true; RebuildPreFlightList(); };
-                chk.Unchecked += (_, _) => { capItem.IsChecked = false; RebuildPreFlightList(); };
-
-                var img = new Image { Width = 36, Height = 36 };
-                _ = SetImageFromPngBytesAsync(img, IcoCodec.ExtractBestPng(capItem.Candidate.OptimizedIcoBytes));
-
-                var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 1 };
-                info.Children.Add(new TextBlock { Text = capItem.Folder.Name, FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
-                info.Children.Add(new TextBlock { Text = $"{capItem.Reason} → {capItem.Candidate.SourceLabel} ({capItem.Candidate.MaxPixelSize}px)", FontSize = 11, Opacity = 0.68, TextTrimming = TextTrimming.CharacterEllipsis });
-
-                var exclBtn = new Button { Content = "排除此图", Padding = new Thickness(8, 3, 8, 3), FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
-                exclBtn.Click += async (_, _) =>
-                {
-                    await Task.Run(() => _exclusions.AddFromIco(null, capItem.Candidate.OptimizedIcoBytes));
-                    RenderExclusionLibrary();
-                    var next = await Task.Run(() => _scanner.FindBestNonExcluded(capItem.Folder.FolderPath, _exclusions));
-                    if (next is not null)
-                    {
-                        capItem.Candidate = next;
-                    }
-                    else
-                    {
-                        readyItems.Remove(capItem);
-                        needManual.Add(capItem.Folder);
-                    }
-                    RebuildPreFlightList();
-                };
-
-                Grid.SetColumn(img, 1);
-                Grid.SetColumn(info, 2);
-                Grid.SetColumn(exclBtn, 3);
-                g.Children.Add(chk);
-                g.Children.Add(img);
-                g.Children.Add(info);
-                g.Children.Add(exclBtn);
-                row.Child = g;
-                listPanel.Children.Add(row);
-            }
-
-            if (needManual.Count > 0)
-            {
-                listPanel.Children.Add(new TextBlock
-                {
-                    Text = $"需手动处理（{needManual.Count} 个目录无可用非排除候选，可直接选图或定位）：",
-                    FontSize = 12,
-                    FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-                    Margin = new Thickness(0, 8, 0, 2)
-                });
-                foreach (var vm in needManual.ToList())
-                {
-                    var capVm = vm;
-                    var mRow = new Border
-                    {
-                        Background = (Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"],
-                        BorderBrush = (Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"],
-                        BorderThickness = new Thickness(1),
-                        CornerRadius = new CornerRadius(6),
-                        Padding = new Thickness(10, 6, 10, 6)
-                    };
-                    var mg = new Grid { ColumnSpacing = 8 };
-                    mg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                    mg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                    mg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-                    mg.Children.Add(new TextBlock { Text = capVm.Name, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
-
-                    var pickBtn = new Button { Content = "选图/ICO", Padding = new Thickness(8, 3, 8, 3), FontSize = 11 };
-                    pickBtn.Click += async (_, _) =>
-                    {
-                        var file = await PickImageOrIcoFileAsync();
-                        if (file is null) return;
-                        var ico = await Task.Run(() => IcoCodec.ConvertImageFileToPngIco(file.Path));
-                        var res = await _writer.ApplyIconBytesAsync(capVm.FolderPath, ico);
-                        if (res.Ok)
-                        {
-                            RecordFolderOrigin(capVm.FolderPath, FolderOriginKind.Manual);
-                            needManual.Remove(capVm);
-                            await RefreshSingleFolderAsync(capVm.FolderPath);
-                            RebuildPreFlightList();
-                        }
-                    };
-                    var focusBtn = new Button { Content = "去处理", Padding = new Thickness(8, 3, 8, 3), FontSize = 11 };
-                    focusBtn.Click += (_, _) =>
-                    {
-                        SelectFolder(capVm);
-                        dlg?.Hide();
-                    };
-
-                    Grid.SetColumn(pickBtn, 1);
-                    Grid.SetColumn(focusBtn, 2);
-                    mg.Children.Add(pickBtn);
-                    mg.Children.Add(focusBtn);
-                    mRow.Child = mg;
-                    listPanel.Children.Add(mRow);
-                }
-            }
-        }
-
-        async void OnStrategyChanged(object s, RoutedEventArgs args)
-        {
-            includeUnset = chkUnset.IsChecked == true;
-            includeExcludedAuto = chkExclAuto.IsChecked == true;
-            includeValidAuto = chkValidAuto.IsChecked == true;
-            includeProtected = chkProtected.IsChecked == true;
-            await RunPreFlightScanAsync();
-            RebuildPreFlightList();
-        }
-
-        chkUnset.Checked += OnStrategyChanged; chkUnset.Unchecked += OnStrategyChanged;
-        chkExclAuto.Checked += OnStrategyChanged; chkExclAuto.Unchecked += OnStrategyChanged;
-        chkValidAuto.Checked += OnStrategyChanged; chkValidAuto.Unchecked += OnStrategyChanged;
-        chkProtected.Checked += OnStrategyChanged; chkProtected.Unchecked += OnStrategyChanged;
-
-        rootPanel.Children.Add(stratCard);
-        rootPanel.Children.Add(summaryText);
-        rootPanel.Children.Add(scroll);
-
-        dlg = new ContentDialog
-        {
-            Title = "智能自动设置 · 策略与预检确认",
-            Content = rootPanel,
-            PrimaryButtonText = "确认应用所选",
-            CloseButtonText = "关闭",
-            DefaultButton = ContentDialogButton.Primary,
-            XamlRoot = this.Content.XamlRoot
-        };
-        RebuildPreFlightList();
-
-        if (await dlg.ShowAsync() != ContentDialogResult.Primary) return;
-
-        var toApply = readyItems.Where(i => i.IsChecked).ToList();
-        if (toApply.Count == 0) return;
-
-        SetBusy(true, $"正在批量应用 {toApply.Count} 个文件夹图标...");
-        int applied = 0;
-        try
-        {
-            foreach (var item in toApply)
-            {
-                var res = await _writer.ApplyIconBytesAsync(item.Folder.FolderPath, item.Candidate.OptimizedIcoBytes);
-                if (res.Ok)
-                {
-                    RecordFolderOrigin(item.Folder.FolderPath, FolderOriginKind.Auto);
-                    applied++;
-                }
-            }
-            await LoadRootFolderAsync(RootFolderBox.Text.Trim());
-            SetStatus("success", $"智能批量应用完成：成功 {applied} 个（保护跳过 {protectedCount} 个）。");
-        }
-        finally { SetBusy(false); }
     }
 
     // ==================== 右侧详情面板：目录内选图 + 原生系统图标 + 其他动作 ====================
@@ -1278,6 +962,7 @@ public sealed partial class MainWindow : Window
             {
                 await Task.Run(() => _exclusions.AddFromIco(null, cap.OptimizedIcoBytes));
                 RenderExclusionLibrary();
+                _ = RefreshExclusionHitsAsync();
                 exclBtn.Content = "已排除";
                 exclBtn.IsEnabled = false;
             };
@@ -1326,7 +1011,8 @@ public sealed partial class MainWindow : Window
             var best = await Task.Run(() => _scanner.FindBestNonExcluded(target, _exclusions));
             if (best is null)
             {
-                SetStatus("warning", $"未在 {_selectedFolder.Name} 找到非排除的有效图标，可点击「目录内选图」或「1:1 截图」。");
+                if (_hits.Contains(target)) await ShowReviewAsync(target);
+                else SetStatus("warning", "未找到可用图标，可使用目录内选图或截图。");
                 return;
             }
             var res = await _writer.ApplyIconBytesAsync(target, best.OptimizedIcoBytes);
@@ -1414,11 +1100,15 @@ public sealed partial class MainWindow : Window
 
     private async void InspExclude_Click(object sender, RoutedEventArgs e)
     {
-        if (_selectedFolder?.Inspection.ResolvedIconPath is not string p || !File.Exists(p)) return;
-        var entry = await Task.Run(() => _exclusions.AddFromIco(null, File.ReadAllBytes(p)));
-        RenderExclusionLibrary();
-        if (_selectedFolder is not null) _ = UpdateInspectorBottomButtonStatesAsync(_selectedFolder);
-        SetStatus("success", $"已加入视觉排除库（{entry.Name}，独立 PNG 存储），后续智能扫描将自动跳过相似图标。");
+        if (_selectedFolder is not { } folder || !folder.Inspection.HasIcon) return;
+        try
+        {
+            await Task.Run(() => _exclusions.AddFromIco(null, CurrentIco(folder)));
+            RenderExclusionLibrary();
+            await RefreshExclusionHitsAsync();
+            await ShowReviewAsync(folder.FolderPath);
+        }
+        catch (Exception ex) { SetStatus("error", ex.Message); }
     }
 
     private void InspOpenDir_Click(object sender, RoutedEventArgs e)
@@ -1472,6 +1162,10 @@ public sealed partial class MainWindow : Window
             var di = new DirectoryInfo(folderPath);
             var updated = new FolderCardVm(folderPath, di.Name, di.CreationTime, di.LastWriteTime, _writer.Inspect(folderPath));
             _allFolders[idx] = updated;
+            var hit = await Task.Run(() => IsHit(updated));
+            if (hit) _hits.Add(folderPath); else _hits.Remove(folderPath);
+            if (updated.Inspection.HasIcon && !hit) _manualPaths?.Remove(folderPath);
+            if (_filterMode == "legacy" && !_allFolders.Any(NeedsLegacyReview)) _filterMode = "all";
             if (_selectedFolder is not null && string.Equals(_selectedFolder.FolderPath, folderPath, StringComparison.OrdinalIgnoreCase))
             {
                 SelectFolder(updated);
@@ -1483,21 +1177,6 @@ public sealed partial class MainWindow : Window
 
     private void SearchFolderBox_TextChanged(object sender, TextChangedEventArgs e) => RenderFolderGrid();
     private void SortBox_SelectionChanged(object sender, SelectionChangedEventArgs e) { if (!_isInitializing) RenderFolderGrid(); }
-    private void FilterAll_Click(object sender, RoutedEventArgs e) => SetFilterMode("all");
-    private void FilterUnset_Click(object sender, RoutedEventArgs e) => SetFilterMode("unset");
-    private void FilterSet_Click(object sender, RoutedEventArgs e) => SetFilterMode("set");
-
-    private void SetFilterMode(string mode)
-    {
-        _filterMode = mode;
-        var acc = (Style)Application.Current.Resources["AccentButtonStyle"];
-        var def = (Style)Application.Current.Resources["DefaultButtonStyle"];
-        FilterAllBtn.Style = mode == "all" ? acc : def;
-        FilterUnsetBtn.Style = mode == "unset" ? acc : def;
-        FilterSetBtn.Style = mode == "set" ? acc : def;
-        RenderFolderGrid();
-    }
-
     // ==================== 页面 2：文件夹样式工坊（显式目标锁定 + 3 子标签） ====================
     private void InitDemoCandidates()
     {
@@ -1634,6 +1313,10 @@ public sealed partial class MainWindow : Window
             (FolderPeekLayout.Hero1,  "单图大封面", "高清大图探出"),
             (FolderPeekLayout.Fan2,   "双卡扇形",   "双封面微倾展开"),
             (FolderPeekLayout.Stack3, "三联堆叠",   "多图错落层叠"),
+            (FolderPeekLayout.FullBleed, "低前唇全景", "大视野封面"),
+            (FolderPeekLayout.Polaroid1, "拍立得单图", "微倾相纸"),
+            (FolderPeekLayout.Strip3, "三列竖卡", "并列封面"),
+            (FolderPeekLayout.Feature3, "左大右二", "主图与两张细节"),
         ];
 
         var thumbs = GetActiveSelectedThumbBytes();
@@ -1664,7 +1347,8 @@ public sealed partial class MainWindow : Window
 
                 var capLayout = layout;
                 card.PointerPressed += (_, _) => SetPeekLayout(capLayout);
-                Grid.SetColumn(card, i);
+                Grid.SetColumn(card, i % 4);
+                Grid.SetRow(card, i / 4);
                 PeekLayoutsGrid.Children.Add(card);
                 _peekCardBorders[i] = card;
                 _peekCardImages[i] = img;
@@ -2295,6 +1979,10 @@ public sealed partial class MainWindow : Window
                 FolderPeekLayout.Hero1 => "单图大封面",
                 FolderPeekLayout.Fan2 => "双卡扇形",
                 FolderPeekLayout.Stack3 => "三联堆叠",
+                FolderPeekLayout.FullBleed => "低前唇全景",
+                FolderPeekLayout.Polaroid1 => "拍立得单图",
+                FolderPeekLayout.Strip3 => "三列竖卡",
+                FolderPeekLayout.Feature3 => "左大右二",
                 _ => "四宫格视窗"
             };
         StylePreviewMetaTitle.Text = $"{layoutName} · {colName}";
