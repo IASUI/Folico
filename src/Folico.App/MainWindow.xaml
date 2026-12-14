@@ -556,7 +556,7 @@
                         <StackPanel Spacing="8">
                             <TextBlock Text="系统维护与更新" Style="{ThemeResource BodyStrongTextBlockStyle}" Opacity="0.88" />
 
-                            <!-- 数据与缓存存储目录（双模式 + 可自定义迁移） -->
+                            <!-- 独立卡片 1：配置目录（settings / 排除库 / 图标收藏库） -->
                             <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="16,13">
                                 <Grid ColumnSpacing="14">
@@ -567,13 +567,35 @@
                                         <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE8B7;" FontSize="16" Foreground="#60A5FA" />
                                     </Border>
                                     <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                                        <TextBlock Text="数据与缓存存储目录" FontSize="14" FontWeight="SemiBold" />
-                                        <TextBlock x:Name="StoragePathSummaryText" Text="正在读取存储路径..." FontSize="12" Opacity="0.68" TextWrapping="Wrap" />
+                                        <TextBlock Text="配置目录" FontSize="14" FontWeight="SemiBold" />
+                                        <TextBlock x:Name="DataDirSummaryText" Text="正在读取配置目录..." FontSize="12" Opacity="0.68" TextWrapping="Wrap" />
                                     </StackPanel>
                                     <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                        <Button Content="更改目录并迁移" Click="ChangeStorageDir_Click" />
-                                        <Button x:Name="ResetStorageDirBtn" Content="恢复默认" Click="ResetStorageDir_Click" />
-                                        <Button Content="打开" Click="OpenStorageDir_Click" />
+                                        <Button Content="更改并迁移" Click="ChangeDataDir_Click" />
+                                        <Button x:Name="ResetDataDirBtn" Content="恢复默认" Click="ResetDataDir_Click" />
+                                        <Button Content="打开" Click="OpenDataDir_Click" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+
+                            <!-- 独立卡片 2：缓存目录（自更新临时目录与缓存） -->
+                            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="16,13">
+                                <Grid ColumnSpacing="14">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Width="36" Height="36" CornerRadius="8" Background="#2406B6D4">
+                                        <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xEDA2;" FontSize="16" Foreground="#22D3EE" />
+                                    </Border>
+                                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="缓存目录" FontSize="14" FontWeight="SemiBold" />
+                                        <TextBlock x:Name="CacheDirSummaryText" Text="正在读取缓存目录..." FontSize="12" Opacity="0.68" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                        <Button Content="更改并迁移" Click="ChangeCacheDir_Click" />
+                                        <Button x:Name="ResetCacheDirBtn" Content="恢复默认" Click="ResetCacheDir_Click" />
+                                        <Button Content="打开" Click="OpenCacheDir_Click" />
                                     </StackPanel>
                                 </Grid>
                             </Border>

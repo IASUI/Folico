@@ -3,17 +3,21 @@ using System.Text.Json;
 namespace Folico.App;
 
 /// <summary>
-/// 双模式（标准安装版 vs 便携版）与可自定义数据/缓存目录解析及安全迁移服务。
+/// 双模式（标准安装版 vs 便携版）与独立可自定义配置目录（DataDir）/ 缓存目录（CacheDir）解析及安全热迁移服务。
+/// 向后兼容旧版 storage.json 中的 DataRoot 字段。
 /// </summary>
 public sealed class StoragePathService
 {
-    private sealed record StoragePointer(string? DataRoot);
+    private sealed record StoragePointer(string? DataDir, string? CacheDir, string? DataRoot = null);
     private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true, PropertyNameCaseInsensitive = true };
 
     public string InstallRoot { get; }
     public bool IsPortableMode { get; }
     public string PointerPath { get; }
-    public string? CustomDataRoot { get; private set; }
+
+    public string? CustomDataDir { get; private set; }
+    public string? CustomCacheDir { get; private set; }
+
     public string DataDir { get; private set; } = "";
     public string IconsDir => Path.Combine(DataDir, "icons");
     public string CacheDir { get; private set; } = "";
@@ -35,7 +39,6 @@ public sealed class StoragePathService
         }
         else
         {
-            // 非 Setup 安装：含 .portable 标记，或已有旧版 .\data 即视为便携模式
             IsPortableMode = File.Exists(portableMarker) || Directory.Exists(Path.Combine(InstallRoot, "data"));
         }
 
@@ -44,16 +47,17 @@ public sealed class StoragePathService
             ? Path.Combine(InstallRoot, "storage.json")
             : Path.Combine(roamingRoot, "Folico", "storage.json");
 
-        CustomDataRoot = ReadCustomDataRoot(PointerPath);
-        (DataDir, CacheDir) = ComputePaths(CustomDataRoot);
+        (CustomDataDir, CustomCacheDir) = ReadPointer(PointerPath);
+        DataDir = ResolveDataDir(CustomDataDir);
+        CacheDir = ResolveCacheDir(CustomCacheDir);
 
-        // 标准安装版且未设自定义目录时，自动从旧安装目录 .\data、.\icons、.\cache 迁移缺失文件
-        if (!IsPortableMode && string.IsNullOrWhiteSpace(CustomDataRoot))
+        // 标准安装版且均未自定义时，自动从旧安装目录 .\data、.\icons、.\cache 迁移缺失文件
+        if (!IsPortableMode && string.IsNullOrWhiteSpace(CustomDataDir) && string.IsNullOrWhiteSpace(CustomCacheDir))
         {
             MigrateLegacyInstallDataIfNeeded(InstallRoot, DataDir, CacheDir);
         }
 
-        // 便携模式下也自动兼容旧版 .\icons\Converted -> .\data\icons\Converted
+        // 自动兼容旧版 .\icons\Converted -> .\data\icons\Converted
         var legacyRootIcons = Path.Combine(InstallRoot, "icons", "Converted");
         var targetIcons = Path.Combine(IconsDir, "Converted");
         if (Directory.Exists(legacyRootIcons) && !Directory.Exists(targetIcons))
@@ -66,105 +70,139 @@ public sealed class StoragePathService
         Directory.CreateDirectory(CacheDir);
     }
 
-    public (string DataDir, string CacheDir) ComputePaths(string? customRoot)
+    public string GetDefaultDataDir()
     {
-        if (!string.IsNullOrWhiteSpace(customRoot))
-        {
-            var r = Path.TrimEndingDirectorySeparator(Path.GetFullPath(customRoot.Trim()));
-            // 若用户选中的目录本身已叫 data，直接作为 DataDir，避免拼出 data\data 嵌套
-            if (Path.GetFileName(r).Equals("data", StringComparison.OrdinalIgnoreCase))
-            {
-                var parent = Path.GetDirectoryName(r) ?? r;
-                return (r, Path.Combine(parent, "cache"));
-            }
-            return (Path.Combine(r, "data"), Path.Combine(r, "cache"));
-        }
-
-        if (IsPortableMode)
-        {
-            return (Path.Combine(InstallRoot, "data"), Path.Combine(InstallRoot, "cache"));
-        }
-
-        var roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        return (Path.Combine(roaming, "Folico"), Path.Combine(local, "Folico", "Cache"));
+        if (IsPortableMode) return Path.Combine(InstallRoot, "data");
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Folico");
     }
 
-    public string GetDisplaySummary()
+    public string GetDefaultCacheDir()
     {
-        if (!string.IsNullOrWhiteSpace(CustomDataRoot))
-        {
-            return $"自定义：{CustomDataRoot}（配置与缓存均在此目录，换目录重装自动延续）";
-        }
+        if (IsPortableMode) return Path.Combine(InstallRoot, "cache");
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Folico", "Cache");
+    }
+
+    public string ResolveDataDir(string? customDataDir)
+    {
+        if (!string.IsNullOrWhiteSpace(customDataDir))
+            return Path.TrimEndingDirectorySeparator(Path.GetFullPath(customDataDir.Trim()));
+        return GetDefaultDataDir();
+    }
+
+    public string ResolveCacheDir(string? customCacheDir)
+    {
+        if (!string.IsNullOrWhiteSpace(customCacheDir))
+            return Path.TrimEndingDirectorySeparator(Path.GetFullPath(customCacheDir.Trim()));
+        return GetDefaultCacheDir();
+    }
+
+    public string GetDataDirSummary()
+    {
+        if (!string.IsNullOrWhiteSpace(CustomDataDir))
+            return $"自定义：{DataDir}";
         return IsPortableMode
-            ? $"便携模式：{DataDir}（与程序目录绑定，零系统盘写入）"
-            : $"标准模式：配置 {DataDir} · 缓存 {CacheDir}";
+            ? $"便携默认：{DataDir}"
+            : $"标准默认：{DataDir}";
     }
 
-    /// <summary>
-    /// 切换或恢复存储目录并执行数据/缓存迁移（支持「迁入保留」与「保留原文件」两个选项）。
-    /// </summary>
-    public int SwitchAndMigrate(string? newCustomRoot, bool preserveExistingTarget, bool keepSourceFiles)
+    public string GetCacheDirSummary()
     {
-        var normalizedNew = string.IsNullOrWhiteSpace(newCustomRoot)
-            ? null
-            : Path.TrimEndingDirectorySeparator(Path.GetFullPath(newCustomRoot.Trim()));
+        if (!string.IsNullOrWhiteSpace(CustomCacheDir))
+            return $"自定义：{CacheDir}";
+        return IsPortableMode
+            ? $"便携默认：{CacheDir}"
+            : $"标准默认：{CacheDir}";
+    }
 
-        var (newDataDir, newCacheDir) = ComputePaths(normalizedNew);
+    public int SwitchDataDirAndMigrate(string? newCustomDataDir, bool preserveExistingTarget, bool keepSourceFiles)
+    {
+        var normalized = string.IsNullOrWhiteSpace(newCustomDataDir)
+            ? null
+            : Path.TrimEndingDirectorySeparator(Path.GetFullPath(newCustomDataDir.Trim()));
+        var targetData = ResolveDataDir(normalized);
         int copied = 0;
 
-        if (!PathsEqual(DataDir, newDataDir))
+        if (!PathsEqual(DataDir, targetData))
         {
-            copied += CopyDirectory(DataDir, newDataDir, preserveExistingTarget, skipFileName: "storage.json");
+            copied = CopyDirectory(DataDir, targetData, preserveExistingTarget, skipFileName: "storage.json");
             if (!keepSourceFiles)
             {
                 TryDeleteContentsExcept(DataDir, keepFileName: "storage.json");
             }
         }
 
-        if (!PathsEqual(CacheDir, newCacheDir))
+        CustomDataDir = normalized;
+        SavePointer(PointerPath, CustomDataDir, CustomCacheDir);
+        DataDir = targetData;
+        Directory.CreateDirectory(DataDir);
+        Directory.CreateDirectory(IconsDir);
+        return copied;
+    }
+
+    public int SwitchCacheDirAndMigrate(string? newCustomCacheDir, bool preserveExistingTarget, bool keepSourceFiles)
+    {
+        var normalized = string.IsNullOrWhiteSpace(newCustomCacheDir)
+            ? null
+            : Path.TrimEndingDirectorySeparator(Path.GetFullPath(newCustomCacheDir.Trim()));
+        var targetCache = ResolveCacheDir(normalized);
+        int copied = 0;
+
+        if (!PathsEqual(CacheDir, targetCache))
         {
-            copied += CopyDirectory(CacheDir, newCacheDir, preserveExistingTarget);
+            copied = CopyDirectory(CacheDir, targetCache, preserveExistingTarget);
             if (!keepSourceFiles)
             {
                 TryDeleteContentsExcept(CacheDir, keepFileName: null);
             }
         }
 
-        CustomDataRoot = normalizedNew;
-        SaveCustomDataRoot(PointerPath, CustomDataRoot);
-        DataDir = newDataDir;
-        CacheDir = newCacheDir;
-        Directory.CreateDirectory(DataDir);
-        Directory.CreateDirectory(IconsDir);
+        CustomCacheDir = normalized;
+        SavePointer(PointerPath, CustomDataDir, CustomCacheDir);
+        CacheDir = targetCache;
         Directory.CreateDirectory(CacheDir);
         return copied;
     }
 
-    private static string? ReadCustomDataRoot(string pointerPath)
+    private static (string? DataDir, string? CacheDir) ReadPointer(string pointerPath)
     {
         try
         {
-            if (!File.Exists(pointerPath)) return null;
+            if (!File.Exists(pointerPath)) return (null, null);
             var obj = JsonSerializer.Deserialize<StoragePointer>(File.ReadAllText(pointerPath), JsonOpts);
-            var root = obj?.DataRoot?.Trim();
-            return string.IsNullOrWhiteSpace(root) ? null : root;
+            if (obj is null) return (null, null);
+
+            var dataDir = string.IsNullOrWhiteSpace(obj.DataDir) ? null : obj.DataDir.Trim();
+            var cacheDir = string.IsNullOrWhiteSpace(obj.CacheDir) ? null : obj.CacheDir.Trim();
+
+            // 向后兼容旧版 DataRoot 字段
+            if (dataDir is null && cacheDir is null && !string.IsNullOrWhiteSpace(obj.DataRoot))
+            {
+                var r = Path.TrimEndingDirectorySeparator(Path.GetFullPath(obj.DataRoot.Trim()));
+                if (Path.GetFileName(r).Equals("data", StringComparison.OrdinalIgnoreCase))
+                {
+                    var parent = Path.GetDirectoryName(r) ?? r;
+                    return (r, Path.Combine(parent, "cache"));
+                }
+                return (Path.Combine(r, "data"), Path.Combine(r, "cache"));
+            }
+
+            return (dataDir, cacheDir);
         }
-        catch { return null; }
+        catch { return (null, null); }
     }
 
-    private static void SaveCustomDataRoot(string pointerPath, string? customRoot)
+    private static void SavePointer(string pointerPath, string? customDataDir, string? customCacheDir)
     {
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(pointerPath)!);
-            if (string.IsNullOrWhiteSpace(customRoot))
+            if (string.IsNullOrWhiteSpace(customDataDir) && string.IsNullOrWhiteSpace(customCacheDir))
             {
                 if (File.Exists(pointerPath)) File.Delete(pointerPath);
             }
             else
             {
-                File.WriteAllText(pointerPath, JsonSerializer.Serialize(new StoragePointer(customRoot), JsonOpts));
+                File.WriteAllText(pointerPath, JsonSerializer.Serialize(new StoragePointer(customDataDir, customCacheDir), JsonOpts));
             }
         }
         catch { }
@@ -174,19 +212,15 @@ public sealed class StoragePathService
     {
         var legacyData = Path.Combine(sourceRoot, "data");
         if (Directory.Exists(legacyData) && !PathsEqual(legacyData, targetDataDir))
-        {
             CopyDirectory(legacyData, targetDataDir, preserveExistingTarget: true, skipFileName: "storage.json");
-        }
+
         var legacyIcons = Path.Combine(sourceRoot, "icons");
         if (Directory.Exists(legacyIcons))
-        {
             CopyDirectory(legacyIcons, Path.Combine(targetDataDir, "icons"), preserveExistingTarget: true);
-        }
+
         var legacyCache = Path.Combine(sourceRoot, "cache");
         if (Directory.Exists(legacyCache) && !PathsEqual(legacyCache, targetCacheDir))
-        {
             CopyDirectory(legacyCache, targetCacheDir, preserveExistingTarget: true);
-        }
     }
 
     private static int CopyDirectory(string srcDir, string dstDir, bool preserveExistingTarget, string? skipFileName = null)

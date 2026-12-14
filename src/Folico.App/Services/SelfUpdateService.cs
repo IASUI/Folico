@@ -3,6 +3,7 @@ using System.Net.Http;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using Microsoft.Win32;
 
 namespace Folico.App;
 
@@ -41,6 +42,22 @@ public static class SelfUpdateService
             {
                 try { Directory.Delete(d, true); } catch { }
             }
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// 启动时同步刷新 Windows「已安装的应用」列表中的 DisplayName 与 DisplayVersion，避免应用内自更新后仍显示首次安装时的旧版本号。
+    /// </summary>
+    public static void SyncUninstallRegistryVersion(string currentVersion)
+    {
+        try
+        {
+            const string uninstallSubKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\{8D6B2A1E-9C4F-4E7A-B102-F011C0000001}_is1";
+            using var key = Registry.CurrentUser.OpenSubKey(uninstallSubKey, writable: true);
+            if (key is null) return;
+            key.SetValue("DisplayName", "Folico", RegistryValueKind.String);
+            key.SetValue("DisplayVersion", currentVersion.TrimStart('v', 'V'), RegistryValueKind.String);
         }
         catch { }
     }

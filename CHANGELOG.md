@@ -2,6 +2,12 @@
 
 本项目遵循 [Semantic Versioning](https://semver.org/) 语义化版本规范。
 
+## [v1.0.0-beta.8] - 2026-12-14
+
+### ✨ 独立配置目录与缓存目录卡片 + 卸载项版本同步
+- **设置页拆分两张独立存储卡片**：「配置目录」与「缓存目录」各自展示当前实际路径，独立支持「更改并迁移」「恢复默认」「打开」；`storage.json` 升级为分别保存 `DataDir` 与 `CacheDir`（完全向后兼容旧 `DataRoot`），迁移弹窗保留「迁入保留」与「保留原目录旧文件」双默认勾选，免重启生效。
+- **同步 Windows「已安装的应用」版本号**：`Folico.iss` 固定 `UninstallDisplayName=Folico`，且应用启动时自动将注册表卸载项的 `DisplayVersion` 与 `DisplayName` 同步为当前版本，解决应用内自更新后系统应用列表仍显示旧版本号的问题。
+
 ## [v1.0.0-beta.7] - 2026-12-14
 
 ### 🐛 热修

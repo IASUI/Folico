@@ -162,6 +162,9 @@ fn resolve_active_watch_json(root: &Path) -> PathBuf {
     } else {
         PathBuf::from(&roaming).join("Folico").join("storage.json")
     };
+    if let Some(custom_data) = extract_json_string_field(&pointer, "DataDir") {
+        return PathBuf::from(custom_data).join("peek-watches.json");
+    }
     if let Some(custom_root) = extract_json_string_field(&pointer, "DataRoot") {
         let p = PathBuf::from(&custom_root);
         let is_data_dir = p.file_name()

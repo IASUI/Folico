@@ -25,6 +25,7 @@ OutputDir=..\dist
 OutputBaseFilename=Folico-Setup-win-x64
 SetupIconFile=..\src\Folico.App\Assets\Folico.ico
 UninstallDisplayIcon={app}\Folico.exe
+UninstallDisplayName={#MyAppName}
 Compression=lzma2/fast
 SolidCompression=yes
 WizardStyle=modern

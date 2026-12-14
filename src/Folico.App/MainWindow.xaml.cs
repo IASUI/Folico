@@ -131,6 +131,7 @@ public sealed partial class MainWindow : Window
         _settings = _store.LoadSettings();
         _peekWatches = _store.LoadPeekWatches();
         SelfUpdateService.CleanupResidualUpdateTemp(_cacheDir);
+        SelfUpdateService.SyncUninstallRegistryVersion(CurrentVersion);
 
         ConfigureWindowChrome();
         ApplyAppearanceFromSettings();
@@ -263,9 +264,16 @@ public sealed partial class MainWindow : Window
 
     private void RefreshStoragePathUi()
     {
-        if (StoragePathSummaryText is null || ResetStorageDirBtn is null) return;
-        StoragePathSummaryText.Text = _storage.GetDisplaySummary();
-        ResetStorageDirBtn.IsEnabled = !string.IsNullOrWhiteSpace(_storage.CustomDataRoot);
+        if (DataDirSummaryText is not null && ResetDataDirBtn is not null)
+        {
+            DataDirSummaryText.Text = _storage.GetDataDirSummary();
+            ResetDataDirBtn.IsEnabled = !string.IsNullOrWhiteSpace(_storage.CustomDataDir);
+        }
+        if (CacheDirSummaryText is not null && ResetCacheDirBtn is not null)
+        {
+            CacheDirSummaryText.Text = _storage.GetCacheDirSummary();
+            ResetCacheDirBtn.IsEnabled = !string.IsNullOrWhiteSpace(_storage.CustomCacheDir);
+        }
     }
 
     private void ApplyAppearanceFromSettings()
@@ -1382,27 +1390,45 @@ public sealed partial class MainWindow : Window
         UpdateStatusText.Text = $"已切换至「{_settings.UpdateChannel}」更新通道，点击「检查软件更新」即可检测。";
     }
 
-    private void OpenStorageDir_Click(object sender, RoutedEventArgs e) => OpenInExplorer(_dataDir);
+    private void OpenDataDir_Click(object sender, RoutedEventArgs e) => OpenInExplorer(_dataDir);
+    private void OpenCacheDir_Click(object sender, RoutedEventArgs e) => OpenInExplorer(_cacheDir);
 
-    private async void ChangeStorageDir_Click(object sender, RoutedEventArgs e)
+    private async void ChangeDataDir_Click(object sender, RoutedEventArgs e)
     {
         var picker = new FolderPicker();
         picker.FileTypeFilter.Add("*");
         InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
         var folder = await picker.PickSingleFolderAsync();
         if (folder is null) return;
-        await PromptAndMigrateStorageAsync(folder.Path, isReset: false);
+        await PromptAndMigrateDirAsync(isCache: false, newPath: folder.Path, isReset: false);
     }
 
-    private async void ResetStorageDir_Click(object sender, RoutedEventArgs e)
+    private async void ResetDataDir_Click(object sender, RoutedEventArgs e)
     {
-        if (string.IsNullOrWhiteSpace(_storage.CustomDataRoot)) return;
-        await PromptAndMigrateStorageAsync(null, isReset: true);
+        if (string.IsNullOrWhiteSpace(_storage.CustomDataDir)) return;
+        await PromptAndMigrateDirAsync(isCache: false, newPath: null, isReset: true);
     }
 
-    private async Task PromptAndMigrateStorageAsync(string? newCustomRoot, bool isReset)
+    private async void ChangeCacheDir_Click(object sender, RoutedEventArgs e)
     {
-        var (targetData, targetCache) = _storage.ComputePaths(newCustomRoot);
+        var picker = new FolderPicker();
+        picker.FileTypeFilter.Add("*");
+        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+        var folder = await picker.PickSingleFolderAsync();
+        if (folder is null) return;
+        await PromptAndMigrateDirAsync(isCache: true, newPath: folder.Path, isReset: false);
+    }
+
+    private async void ResetCacheDir_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_storage.CustomCacheDir)) return;
+        await PromptAndMigrateDirAsync(isCache: true, newPath: null, isReset: true);
+    }
+
+    private async Task PromptAndMigrateDirAsync(bool isCache, string? newPath, bool isReset)
+    {
+        string kindName = isCache ? "缓存目录" : "配置目录";
+        string targetPath = isCache ? _storage.ResolveCacheDir(newPath) : _storage.ResolveDataDir(newPath);
 
         var preserveTargetCheck = new CheckBox
         {
@@ -1419,8 +1445,8 @@ public sealed partial class MainWindow : Window
         panel.Children.Add(new TextBlock
         {
             Text = isReset
-                ? $"将恢复默认存储路径：\n• 配置与图标库：{targetData}\n• 缓存目录：{targetCache}"
-                : $"将把 Folico 的配置、排除库、图标收藏库与缓存切换至：\n• 配置与图标库：{targetData}\n• 缓存目录：{targetCache}",
+                ? $"将恢复默认{kindName}：\n{targetPath}"
+                : $"将把 Folico 的{kindName}切换并迁移至：\n{targetPath}",
             TextWrapping = TextWrapping.Wrap,
             FontSize = 13
         });
@@ -1429,7 +1455,7 @@ public sealed partial class MainWindow : Window
 
         var dialog = new ContentDialog
         {
-            Title = isReset ? "恢复默认存储目录并迁移" : "更改数据与缓存存储目录",
+            Title = isReset ? $"恢复默认{kindName}并迁移" : $"更改{kindName}并迁移",
             Content = panel,
             PrimaryButtonText = "确认迁移（免重启生效）",
             CloseButtonText = "取消",
@@ -1442,25 +1468,29 @@ public sealed partial class MainWindow : Window
         bool preserveTarget = preserveTargetCheck.IsChecked == true;
         bool keepSource = keepSourceCheck.IsChecked == true;
 
-        int migrated = await Task.Run(() => _storage.SwitchAndMigrate(newCustomRoot, preserveTarget, keepSource));
+        int migrated = await Task.Run(() => isCache
+            ? _storage.SwitchCacheDirAndMigrate(newPath, preserveTarget, keepSource)
+            : _storage.SwitchDataDirAndMigrate(newPath, preserveTarget, keepSource));
 
-        // 免重启热切换全部存储与引擎实例
+        // 免重启热切换对应存储与引擎实例
         _dataDir = _storage.DataDir;
         _iconsDir = _storage.IconsDir;
         _cacheDir = _storage.CacheDir;
-        _store = new LocalStoreService(_dataDir);
-        _exclusions = new ExclusionLibrary(_dataDir);
-        _library = new ConvertedIconLibrary(_iconsDir);
-        _writer = new FolderIconWriter(_library.LibraryDirectory);
-
-        _settings = _store.LoadSettings();
-        _peekWatches = _store.LoadPeekWatches();
+        if (!isCache)
+        {
+            _store = new LocalStoreService(_dataDir);
+            _exclusions = new ExclusionLibrary(_dataDir);
+            _library = new ConvertedIconLibrary(_iconsDir);
+            _writer = new FolderIconWriter(_library.LibraryDirectory);
+            _settings = _store.LoadSettings();
+            _peekWatches = _store.LoadPeekWatches();
+            RenderIconLibrary();
+            RenderExclusionLibrary();
+        }
         RefreshStoragePathUi();
-        RenderIconLibrary();
-        RenderExclusionLibrary();
 
         var keepHint = keepSource ? "（已保留原目录旧文件）" : "（已清理原目录旧文件）";
-        UpdateStatusText.Text = $"存储目录已切换至 {_dataDir}，自动迁移 {migrated} 个文件{keepHint}，已免重启立即生效！";
+        UpdateStatusText.Text = $"{kindName}已切换至 {targetPath}，自动迁移 {migrated} 个文件{keepHint}，已免重启立即生效！";
         SetStatus("success", UpdateStatusText.Text);
     }
 
