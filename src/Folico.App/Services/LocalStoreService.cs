@@ -13,6 +13,7 @@ public sealed class LocalStoreService
     private readonly string _settingsPath;
     private readonly string _watchesPath;
     private readonly string _presetsPath;
+    private readonly string _folderOriginsPath;
 
     public LocalStoreService(string dataDir)
     {
@@ -21,6 +22,26 @@ public sealed class LocalStoreService
         _settingsPath = Path.Combine(DataDir, "settings.json");
         _watchesPath = Path.Combine(DataDir, "peek-watches.json");
         _presetsPath = Path.Combine(DataDir, "custom-styles.json");
+        _folderOriginsPath = Path.Combine(DataDir, "folder-origins.json");
+    }
+
+    public Dictionary<string, FolderOriginKind> LoadFolderOrigins()
+    {
+        try
+        {
+            if (File.Exists(_folderOriginsPath))
+            {
+                return JsonSerializer.Deserialize<Dictionary<string, FolderOriginKind>>(File.ReadAllText(_folderOriginsPath), JsonOpts)
+                       ?? new(StringComparer.OrdinalIgnoreCase);
+            }
+        }
+        catch { }
+        return new(StringComparer.OrdinalIgnoreCase);
+    }
+
+    public void SaveFolderOrigins(Dictionary<string, FolderOriginKind> origins)
+    {
+        try { File.WriteAllText(_folderOriginsPath, JsonSerializer.Serialize(origins, JsonOpts)); } catch { }
     }
 
     public static string ResolveInstallRoot()

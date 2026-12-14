@@ -7,12 +7,23 @@ public sealed class FolicoSettings
     public string Theme { get; set; } = "System";           // System | Light | Dark
     public string Backdrop { get; set; } = "Mica";          // Mica | Acrylic
     public string UpdateChannel { get; set; } = "Stable";   // Stable | Beta
-    public int WindowWidth { get; set; } = 1180;
-    public int WindowHeight { get; set; } = 760;
+    public int WindowWidth { get; set; } = 1220;
+    public int WindowHeight { get; set; } = 780;
     public string LastRootFolder { get; set; } = "";
     public string ViewMode { get; set; } = "Grid";          // Grid | List
     public string SortBy { get; set; } = "CreatedDesc";     // CreatedDesc | ModifiedDesc | NameAsc | Status
     public bool EnableBackgroundWatch { get; set; } = false;
+    public bool EnableGlobalSnipHotkey { get; set; } = true; // Ctrl+Shift+Alt+S 游戏内全局截图
+    public List<string> RecentRootFolders { get; set; } = [];
+}
+
+public enum FolderOriginKind
+{
+    Unset,
+    Auto,
+    Manual,
+    Style,
+    External
 }
 
 public sealed class PeekWatchRecord

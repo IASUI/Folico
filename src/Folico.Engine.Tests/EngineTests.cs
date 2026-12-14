@@ -106,5 +106,46 @@ public class EngineTests
             Assert.Equal(6, frames.Count);
             Assert.All(frames, f => Assert.True(f.IsPng));
         }
+
+        // Verify all 8 shell styles & 8 demo thumbnails
+        Assert.Equal(8, FolderStyleComposer.GetDemoThumbnails().Count);
+        foreach (FolderShellStyle shell in Enum.GetValues<FolderShellStyle>())
+        {
+            var cfg = new FolderStyleConfig(shell, FolderPeekLayout.Grid4, "#A78BFA", "#5B21B6", "heart", BadgeBackdrop: BadgeBackdropStyle.GlossMedallion);
+            var ico = FolderStyleComposer.ComposeIco(cfg, [sampleThumb]); // Single thumb should not fail or duplicate
+            Assert.Equal(6, IcoCodec.InspectFrames(ico).Count);
+        }
+    }
+
+    [Fact]
+    public void ExclusionLibrary_StoresStandalonePngFiles_AndPersistsAcrossReload()
+    {
+        var tmp = Path.Combine(Path.GetTempPath(), "folico_excl_test_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tmp);
+        try
+        {
+            using var bmp = new Bitmap(64, 64, PixelFormat.Format32bppArgb);
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.Clear(Color.Transparent);
+                using var b = new SolidBrush(Color.OrangeRed);
+                g.FillRectangle(b, 8, 8, 48, 48);
+            }
+            var ico = IcoCodec.ConvertBitmapToPngIco(bmp);
+
+            var lib1 = new ExclusionLibrary(tmp);
+            var added = lib1.AddFromIco(null, ico);
+            Assert.StartsWith("排除参考 #", added.Name);
+            Assert.True(Directory.GetFiles(Path.Combine(tmp, "exclusions"), "custom-*.png").Length == 1);
+
+            var lib2 = new ExclusionLibrary(tmp);
+            var match = lib2.FindBestMatch(ico);
+            Assert.NotNull(match);
+            Assert.Equal(added.Id, match!.Entry.Id);
+        }
+        finally
+        {
+            Directory.Delete(tmp, true);
+        }
     }
 }
