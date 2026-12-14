@@ -260,22 +260,34 @@
 
                                     <Border Height="1" Background="{ThemeResource CardStrokeColorDefaultBrush}" Opacity="0.55" />
 
-                                    <!-- 层 3：精简 4 格工具栏 + 拖拽提示 -->
+                                    <!-- 层 3：带明确文字与状态区分的 4 格工具栏 + 拖拽提示 -->
                                     <Grid ColumnSpacing="6">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
-                                        <Button x:Name="InspCollectBtn" Grid.Column="0" HorizontalAlignment="Stretch" Padding="4,6" IsEnabled="False" Click="InspCollect_Click" ToolTipService.ToolTip="收藏到图标库">
-                                            <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE734;" FontSize="14" />
+                                        <Button x:Name="InspCollectBtn" Grid.Column="0" HorizontalAlignment="Stretch" Padding="4,7" IsEnabled="False" Click="InspCollect_Click" ToolTipService.ToolTip="收藏当前图标到图标库">
+                                            <StackPanel Spacing="3" HorizontalAlignment="Center">
+                                                <FontIcon x:Name="InspCollectIcon" FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE734;" FontSize="14" />
+                                                <TextBlock x:Name="InspCollectText" Text="收藏" FontSize="10" HorizontalAlignment="Center" />
+                                            </StackPanel>
                                         </Button>
-                                        <Button x:Name="InspExcludeBtn" Grid.Column="1" HorizontalAlignment="Stretch" Padding="4,6" IsEnabled="False" Click="InspExclude_Click" ToolTipService.ToolTip="加入视觉排除库">
-                                            <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE71C;" FontSize="14" />
+                                        <Button x:Name="InspExcludeBtn" Grid.Column="1" HorizontalAlignment="Stretch" Padding="4,7" IsEnabled="False" Click="InspExclude_Click" ToolTipService.ToolTip="加入智能视觉排除库">
+                                            <StackPanel Spacing="3" HorizontalAlignment="Center">
+                                                <FontIcon x:Name="InspExcludeIcon" FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE71C;" FontSize="14" />
+                                                <TextBlock x:Name="InspExcludeText" Text="排除" FontSize="10" HorizontalAlignment="Center" />
+                                            </StackPanel>
                                         </Button>
-                                        <Button x:Name="InspOpenDirBtn" Grid.Column="2" HorizontalAlignment="Stretch" Padding="4,6" IsEnabled="False" Click="InspOpenDir_Click" ToolTipService.ToolTip="在资源管理器中打开">
-                                            <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE838;" FontSize="14" />
+                                        <Button x:Name="InspOpenDirBtn" Grid.Column="2" HorizontalAlignment="Stretch" Padding="4,7" IsEnabled="False" Click="InspOpenDir_Click" ToolTipService.ToolTip="在资源管理器中打开">
+                                            <StackPanel Spacing="3" HorizontalAlignment="Center">
+                                                <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE838;" FontSize="14" />
+                                                <TextBlock Text="打开" FontSize="10" HorizontalAlignment="Center" />
+                                            </StackPanel>
                                         </Button>
-                                        <Button x:Name="InspRestoreBtn" Grid.Column="3" HorizontalAlignment="Stretch" Padding="4,6" IsEnabled="False" Click="InspRestore_Click" ToolTipService.ToolTip="恢复 Windows 默认文件夹图标">
-                                            <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE777;" FontSize="14" Foreground="#F87171" />
+                                        <Button x:Name="InspRestoreBtn" Grid.Column="3" HorizontalAlignment="Stretch" Padding="4,7" IsEnabled="False" Click="InspRestore_Click" ToolTipService.ToolTip="恢复 Windows 默认文件夹图标">
+                                            <StackPanel Spacing="3" HorizontalAlignment="Center">
+                                                <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE777;" FontSize="14" Foreground="#F87171" />
+                                                <TextBlock Text="恢复" FontSize="10" Foreground="#F87171" HorizontalAlignment="Center" />
+                                            </StackPanel>
                                         </Button>
                                     </Grid>
 
@@ -325,17 +337,34 @@
                             </Border>
                         </Grid>
 
-                        <!-- 明确目标锁定条（杜绝误改错目录！） -->
-                        <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="12,9">
-                            <Grid ColumnSpacing="10">
+                        <!-- 大号醒目目标文件夹横幅卡片（一眼看清当前操作目录，杜绝误改！） -->
+                        <Border x:Name="StyleTargetHeroCard"
+                                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                BorderBrush="#403B82F6" BorderThickness="1.5" CornerRadius="10" Padding="14,12">
+                            <Grid ColumnSpacing="14">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE8B7;" FontSize="15" Foreground="#60A5FA" VerticalAlignment="Center" />
-                                <TextBlock x:Name="StyleTargetBannerText" Grid.Column="1" Text="当前为「仅预览模式」（未绑定目标文件夹，点应用时再选择目录，绝不误改）" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                <Button Grid.Column="2" Content="选择目标文件夹" Padding="10,4" FontSize="12" Click="StylePickTargetFolder_Click" />
-                                <Button x:Name="StyleUnbindTargetBtn" Grid.Column="3" Content="仅预览" Padding="10,4" FontSize="12" Visibility="Collapsed" Click="StyleUnbindTarget_Click" />
+                                <Border Width="52" Height="52" CornerRadius="10" Background="#181B22"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                                    <Image x:Name="StyleTargetIconImg" Width="40" Height="40" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
+                                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                        <TextBlock x:Name="StyleTargetNameText" Text="仅预览模式（未锁定目录）" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                        <Border x:Name="StyleTargetBadge" CornerRadius="10" Padding="8,2" Background="#2894A3B8" VerticalAlignment="Center">
+                                            <TextBlock x:Name="StyleTargetBadgeText" Text="仅预览" FontSize="11" FontWeight="SemiBold" Foreground="#94A3B8" />
+                                        </Border>
+                                    </StackPanel>
+                                    <TextBlock x:Name="StyleTargetPathText" Text="点击右侧「选择目标文件夹」，或在工作台选中目录后点击「定制文件夹样式」" FontSize="11" Opacity="0.68" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <Button x:Name="StyleSyncWorkbenchBtn" Content="切到工作台选中" Padding="10,6" FontSize="12" Visibility="Collapsed" Click="StyleSyncWorkbench_Click" />
+                                    <Button Content="选择目标文件夹" Style="{ThemeResource AccentButtonStyle}" Padding="12,6" FontSize="12" Click="StylePickTargetFolder_Click" />
+                                    <Button x:Name="StyleUnbindTargetBtn" Content="退出绑定" Padding="10,6" FontSize="12" Visibility="Collapsed" Click="StyleUnbindTarget_Click" />
+                                </StackPanel>
                             </Grid>
                         </Border>
 
@@ -427,23 +456,25 @@
                                     </Border>
                                 </StackPanel>
 
-                                <!-- 子标签 2：彩色角标 + 5 种角标底图 + 自定义角标/底图 -->
+                                <!-- 子标签 2：Fluent 2 彩色图标角标 + 自定义角标库 + 5 种底图 -->
                                 <StackPanel x:Name="StyleSubPanelBadge" Spacing="10" Visibility="Collapsed">
                                     <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="14">
                                         <StackPanel Spacing="10">
                                             <Grid ColumnSpacing="8">
-                                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                                <TextBlock Text="彩色角标 / 居中徽章" Style="{ThemeResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" />
-                                                <Button Grid.Column="1" Padding="10,4" FontSize="12" Content="导入 PNG/ICO" Click="PickCustomBadge_Click" />
-                                                <Button Grid.Column="2" Padding="10,4" FontSize="12" Content="截图做角标" Click="SnipCustomBadge_Click" />
-                                                <Button Grid.Column="3" Padding="10,4" FontSize="12" Content="清除自定义" Click="ClearCustomBadge_Click" />
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                                <StackPanel VerticalAlignment="Center">
+                                                    <TextBlock Text="现代 Fluent 2 彩色角标 &amp; 我的自定义角标库" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                                                    <TextBlock x:Name="CustomBadgeLabel" Text="支持永久新增自定义 PNG/ICO/截图角标，随时复用或删除" FontSize="11" Opacity="0.65" />
+                                                </StackPanel>
+                                                <Button Grid.Column="1" Style="{ThemeResource AccentButtonStyle}" Padding="10,5" FontSize="12" Content="+ 新增角标 (PNG/ICO)" Click="PickCustomBadge_Click" />
+                                                <Button Grid.Column="2" Padding="10,5" FontSize="12" Content="✂ 截图新增角标" Click="SnipCustomBadge_Click" />
                                             </Grid>
-                                            <TextBlock x:Name="CustomBadgeLabel" Text="当前使用内置彩色矢量角标" FontSize="11" Opacity="0.65" />
-                                            <Grid x:Name="BadgeButtonsGrid" ColumnSpacing="6" RowSpacing="6">
-                                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                                                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-                                            </Grid>
+                                            <ItemsRepeater x:Name="BadgeCardsRepeater">
+                                                <ItemsRepeater.Layout>
+                                                    <UniformGridLayout MinItemWidth="86" MinItemHeight="84" MinColumnSpacing="8" MinRowSpacing="8" ItemsStretch="Fill" />
+                                                </ItemsRepeater.Layout>
+                                            </ItemsRepeater>
                                         </StackPanel>
                                     </Border>
 
@@ -480,6 +511,14 @@
                                                 <Button Grid.Column="2" Padding="10,4" FontSize="12" Content="+ 选图" Click="StyleAddThumbFile_Click" />
                                                 <Button Grid.Column="3" Padding="10,4" FontSize="12" Content="✂ 截图" Click="StyleSnipThumb_Click" />
                                             </Grid>
+                                            <Border x:Name="StyleUndoExcludeBar" Visibility="Collapsed"
+                                                    Background="#20F59E0B" BorderBrush="#40F59E0B" BorderThickness="1" CornerRadius="6" Padding="10,6">
+                                                <Grid ColumnSpacing="8">
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                                    <TextBlock x:Name="StyleUndoExcludeText" Text="已排除 1 张素材并自动补位" FontSize="11" VerticalAlignment="Center" />
+                                                    <Button Grid.Column="1" Content="撤销排除" Padding="8,2" FontSize="11" Click="UndoExcludeThumb_Click" />
+                                                </Grid>
+                                            </Border>
                                             <ItemsRepeater x:Name="CandidateThumbsRepeater">
                                                 <ItemsRepeater.Layout>
                                                     <UniformGridLayout MinItemWidth="112" MinItemHeight="116" MinColumnSpacing="8" MinRowSpacing="8" ItemsStretch="Fill" />

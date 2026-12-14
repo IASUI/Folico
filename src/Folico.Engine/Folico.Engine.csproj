@@ -11,5 +11,7 @@
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="DefaultIcons\*.png" />
+    <EmbeddedResource Include="Assets\Shells\*.png" />
+    <EmbeddedResource Include="Assets\Badges\*.png" />
   </ItemGroup>
 </Project>
