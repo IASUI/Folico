@@ -35,5 +35,7 @@ public sealed record AppUpdateInfo(
     string ReleaseUrl,
     string DownloadUrl,
     string AssetName,
-    bool IsPrerelease
+    bool IsPrerelease,
+    string? LatestStableVersion = null,
+    string? StatusNote = null
 );

@@ -68,22 +68,65 @@ public static class SelfUpdateService
         bool isStandalone = File.Exists(Path.Combine(installRoot, "app", "coreclr.dll"));
         string preferredAsset = isStandalone ? "Folico-Standalone-win-x64.zip" : "Folico-Portable-win-x64.zip";
 
-        string? bestTag = allowBeta
-            ? await ResolveLatestTagFromAtomAsync(includePrerelease: true)
-            : await ResolveLatestStableTagAsync();
+        string? latestStableTag = await ResolveLatestStableTagAsync();
+        string? latestBetaTag = allowBeta ? await ResolveLatestTagFromAtomAsync(includePrerelease: true) : null;
 
+        // Stable 通道硬拦截：绝不接受任何预发布或带 '-' 的标签
+        if (!allowBeta)
+        {
+            if (string.IsNullOrWhiteSpace(latestStableTag) || latestStableTag.Contains('-'))
+            {
+                return new AppUpdateInfo(false, currentVersion, $"https://github.com/{RepoOwner}/{RepoName}/releases", "", preferredAsset, false, null, "当前正式版通道暂无可用更新。");
+            }
+            string stableVer = latestStableTag.TrimStart('v', 'V');
+            bool newer = CompareSemVer(stableVer, currentVersion) > 0;
+            return new AppUpdateInfo(
+                newer,
+                stableVer,
+                $"https://github.com/{RepoOwner}/{RepoName}/releases/tag/{latestStableTag}",
+                $"https://github.com/{RepoOwner}/{RepoName}/releases/download/{latestStableTag}/{preferredAsset}",
+                preferredAsset,
+                false,
+                stableVer,
+                newer ? null : $"当前已是最新正式版 v{currentVersion}。"
+            );
+        }
+
+        // Beta 通道：优先匹配更高版本（含预发布），若无更新的预发布则给出清晰提示
+        string? bestTag = latestBetaTag;
+        if (!string.IsNullOrWhiteSpace(latestStableTag)
+            && (string.IsNullOrWhiteSpace(bestTag) || CompareSemVer(latestStableTag.TrimStart('v', 'V'), bestTag.TrimStart('v', 'V')) > 0))
+        {
+            bestTag = latestStableTag;
+        }
+
+        string? stableDisplay = string.IsNullOrWhiteSpace(latestStableTag) ? null : latestStableTag.TrimStart('v', 'V');
         if (string.IsNullOrWhiteSpace(bestTag))
         {
-            return new AppUpdateInfo(false, currentVersion, $"https://github.com/{RepoOwner}/{RepoName}/releases", "", preferredAsset, false);
+            return new AppUpdateInfo(false, currentVersion, $"https://github.com/{RepoOwner}/{RepoName}/releases", "", preferredAsset, true, stableDisplay, "当前 Beta 通道暂无可用版本。");
         }
 
         string ver = bestTag.TrimStart('v', 'V');
         bool isPre = ver.Contains('-');
-        bool newer = CompareSemVer(ver, currentVersion) > 0;
-        string releaseUrl = $"https://github.com/{RepoOwner}/{RepoName}/releases/tag/{bestTag}";
-        string downloadUrl = $"https://github.com/{RepoOwner}/{RepoName}/releases/download/{bestTag}/{preferredAsset}";
+        bool hasNew = CompareSemVer(ver, currentVersion) > 0;
+        string? note = null;
+        if (!hasNew)
+        {
+            note = !string.IsNullOrWhiteSpace(stableDisplay)
+                ? $"当前暂无更新的 Beta 预发布，远端最新正式版为 v{stableDisplay}。"
+                : $"当前已是最新 Beta 预发布版 v{currentVersion}。";
+        }
 
-        return new AppUpdateInfo(newer, ver, releaseUrl, downloadUrl, preferredAsset, isPre);
+        return new AppUpdateInfo(
+            hasNew,
+            ver,
+            $"https://github.com/{RepoOwner}/{RepoName}/releases/tag/{bestTag}",
+            $"https://github.com/{RepoOwner}/{RepoName}/releases/download/{bestTag}/{preferredAsset}",
+            preferredAsset,
+            isPre,
+            stableDisplay,
+            note
+        );
     }
 
     private static async Task<string?> ResolveLatestStableTagAsync()
@@ -92,7 +135,12 @@ public static class SelfUpdateService
         using var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead);
         var finalUri = resp.RequestMessage?.RequestUri?.ToString() ?? "";
         var m = Regex.Match(finalUri, @"/releases/tag/([^/?#]+)$", RegexOptions.IgnoreCase);
-        if (m.Success) return Uri.UnescapeDataString(m.Groups[1].Value);
+        if (m.Success)
+        {
+            var tag = Uri.UnescapeDataString(m.Groups[1].Value);
+            // 硬拦截带 '-' 的预发布标签
+            if (!tag.Contains('-')) return tag;
+        }
         return await ResolveLatestTagFromAtomAsync(includePrerelease: false);
     }
 

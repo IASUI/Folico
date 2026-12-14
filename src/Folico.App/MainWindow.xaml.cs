@@ -1387,7 +1387,10 @@ public sealed partial class MainWindow : Window
         if (_isInitializing) return;
         _settings.UpdateChannel = UpdateChannelBox.SelectedIndex == 1 ? "Beta" : "Stable";
         _store.SaveSettings(_settings);
-        UpdateStatusText.Text = $"已切换至「{_settings.UpdateChannel}」更新通道，点击「检查软件更新」即可检测。";
+        _pendingUpdate = null;
+        UpdateInfoBar.IsOpen = false;
+        UpdateStatusText.Text = $"已切换至「{_settings.UpdateChannel}」更新通道，正在自动检查...";
+        _ = CheckUpdateAsync(silentIfLatest: false);
     }
 
     private void OpenDataDir_Click(object sender, RoutedEventArgs e) => OpenInExplorer(_dataDir);
@@ -1518,7 +1521,11 @@ public sealed partial class MainWindow : Window
             }
             else if (!silentIfLatest)
             {
-                UpdateStatusText.Text = $"当前已是最新版本 v{CurrentVersion}。";
+                _pendingUpdate = null;
+                UpdateInfoBar.IsOpen = false;
+                UpdateStatusText.Text = !string.IsNullOrWhiteSpace(info.StatusNote)
+                    ? info.StatusNote
+                    : $"当前已是最新版本 v{CurrentVersion}。";
             }
         }
         catch (Exception ex)
